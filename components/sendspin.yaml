@@ -12,6 +12,7 @@ substitutions:
   sendspin_buffer_size: "1000000" # Bytes; override in the device substitutions.
   # Optional native now-playing hooks. Empty defaults preserve existing users
   # and avoid allocating artwork buffers unless the device opts in.
+  sendspin_now_playing_sensors: []
   sendspin_now_playing_images: []
   sendspin_now_playing_text_sensors: []
   sendspin_now_playing_intervals: []
@@ -43,6 +44,7 @@ media_player:
         - sendspin_source
 
 # Structured substitutions are expanded only while this package is included.
+sensor: ${sendspin_now_playing_sensors}
 image: ${sendspin_now_playing_images}
 text_sensor: ${sendspin_now_playing_text_sensors}
 interval: ${sendspin_now_playing_intervals}
