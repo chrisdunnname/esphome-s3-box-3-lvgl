@@ -132,6 +132,7 @@ Other pages that could be used out of the box on the home page are below:
 | info_page | Show device information | "\U000F1C6F"
 | wifi_page | Show wifi information | "\U000F16BD"
 | cover_page | Shows and controls Covers | "\U000F00AC"
+| weather_page | Shows Weather Forecast | "\U000F0599"
 
 ### Climate Page
 This is where you configure the name and the devices that will be displayed on the climate page. 
@@ -318,6 +319,18 @@ Hiding the page from navigation removes it from the navigation arrows and swipin
   security3_icon_off: "\U000F033F" #icon from icon_glyphs
   security3_icon_on: "\U000F033E" #icon from icon_glyphs
   keypad_page_title: "Code"
+```
+
+### Weather Page
+The weather page shows a full page 6 day forecast and current conditions. 
+When enabled it is a left swipe or navigation from the home page.
+If the screensaver weather entity is configured you only need to enable navigation to make it visible. 
+Hiding the page from navigation removes it from the navigation arrows and swiping.
+
+```
+  weather_page_title: "Weather"
+  weather_page_hide_from_navigation: true
+  weather_entity: ${screensaver_weather_entity} # Override independently of the screensaver.
 ```
 
 ### Screensaver Page

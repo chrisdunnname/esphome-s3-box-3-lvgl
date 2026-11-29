@@ -179,6 +179,12 @@ substitutions:
   security3_entity: lock.lock3 #lock,switch,light,media_player,climate,fan,humidifier,cover,script,siren
   security3_icon_off: "\U000F033F" #icon from icon_glyphs
   security3_icon_on: "\U000F033E" #icon from icon_glyphs
+
+
+  weather_page_title: "Weather"
+  weather_page_hide_from_navigation: true
+  weather_entity: ${screensaver_weather_entity} # Override independently of the screensaver.
+
   keypad_page_title: "Code"
   
   screensaver_page_title: " "
@@ -319,7 +325,7 @@ substitutions:
 
 ###### Fonts & Icons ######
   font_glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~¡¢£€¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿ÀàÁáÂâÃãÄäĀāĂăÅåǺǻẠạĄąÆæǼǽĆćĈĉČčĊċÇçĎďĐđÐðÈèÉéÊêẼẽĚěËëĒēĔĕĖėẸẹĘęĜĝǦǧĞğĠġĢģĤĥĦħıÌìÍíÎîĨĩÏïĪīĬĭİỊịĮįȷĴĵĶķĸĹĺĽľĻļŁłĿŀŃńÑñŇňŅņƝɲŊŋŉÒòÓóÔôÕõÖöŌōŎŏŐőỌọǪǫØøǾǿŒœŔŕŘřŖŗŚśŜŝŠšŞşȘșẞßŤťŢţȚțŦŧÞþÙùÚúÛûŨũÜüŪūŬŭŮůŰűỤụŲųẀẁẂẃŴŵẄẅỲỳÝýŶŷỸỹŸÿȲȳŹźŽžŻżĲĳƏəАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧЩЬЫЪЭЮЯабвгдеёжзийклмнопрстуфхцчщьыъэюяμ–—ſ’…"
-  font_time_glyphs: " 0123456789:APM"
+  font_time_glyphs: " 0123456789:APM°-."
   font_alarm_icon_glyphs: "\U000F009E"
   font_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/fonts/Montserrat-Regular.ttf
   icon_font_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/fonts/materialdesignicons-webfont.ttf
@@ -354,6 +360,13 @@ substitutions:
   page_content_height: 180
   taskbar_height: 30
   button_radius: 15
+
+  # Weather layout and logic are shared; only hardware sizing/fonts differ.
+  weather_content_padding: 3
+  weather_current_icon_font: icon_font_55
+  weather_detail_font: my_font12
+  weather_forecast_text_font: my_font12
+  weather_forecast_icon_font: iconfont_small
 
   # Native artwork reserves two RGB565 frame buffers at this size.
   sendspin_artwork_resize: 320x180
@@ -639,9 +652,30 @@ api:
   on_client_connected:
     - lambda: id(api_connection) = true;
     - lvgl.widget.show: lbl_api
+    - if:
+        condition:
+          lambda: return client_info.find("Home Assistant") != std::string::npos;
+        then:
+          - script.execute: weather_connected
   on_client_disconnected:
     - lambda: id(api_connection) = false;
     - lvgl.widget.hide: lbl_api
+    - if:
+        condition:
+          lambda: return client_info.find("Home Assistant") != std::string::npos;
+        then:
+          - script.stop: weather_connected
+          - lambda: |-
+              id(weather_ha_connected) = false;
+              id(weather_forecast_due) = true;
+          # Clear internal subscriptions so omitted attributes cannot survive a reconnect.
+          - lambda: |-
+              id(weather_current_temp).publish_state(NAN);
+              id(weather_current_humidity).publish_state(NAN);
+              id(weather_current_wind).publish_state(NAN);
+              id(weather_temperature_unit).publish_state("");
+              id(weather_wind_unit).publish_state("");
+          - script.execute: weather_forecast_failed
 
 ota:
   - platform: esphome
@@ -746,6 +780,30 @@ light:
                   - script.execute: pause_display
 
 sensor:
+  - platform: homeassistant
+    id: weather_current_temp
+    entity_id: ${weather_entity}
+    attribute: temperature
+    internal: true
+    on_value:
+      - script.execute: weather_render
+
+  - platform: homeassistant
+    id: weather_current_humidity
+    entity_id: ${weather_entity}
+    attribute: humidity
+    internal: true
+    on_value:
+      - script.execute: weather_render
+
+  - platform: homeassistant
+    id: weather_current_wind
+    entity_id: ${weather_entity}
+    attribute: wind_speed
+    internal: true
+    on_value:
+      - script.execute: weather_render
+
   - platform: homeassistant
     id: cover1_position
     entity_id: ${cover1_entity}
@@ -1553,6 +1611,193 @@ voice_assistant:
     - script.execute: draw_display
 
 script:
+  # Keep weather presentation and data flow identical on the S3 and P4.
+  - id: weather_render
+    then:
+      # Native subscriptions/actions handle data transport; this lambda only
+      # formats values, maps HA conditions, and updates the existing LVGL labels.
+      - lambda: |-
+          const auto condition_icon = [](const std::string &condition) -> const char * {
+            if (condition == "clear-night") return "\U000F0594";
+            if (condition == "cloudy") return "\U000F0590";
+            if (condition == "exceptional") return "\U000F0F2F";
+            if (condition == "fog") return "\U000F0591";
+            if (condition == "hail") return "\U000F0592";
+            if (condition == "lightning") return "\U000F0593";
+            if (condition == "lightning-rainy") return "\U000F067E";
+            if (condition == "partlycloudy") return "\U000F0595";
+            if (condition == "pouring") return "\U000F0596";
+            if (condition == "rainy") return "\U000F0597";
+            if (condition == "snowy") return "\U000F0598";
+            if (condition == "snowy-rainy") return "\U000F067F";
+            if (condition == "sunny") return "\U000F0599";
+            if (condition == "windy") return "\U000F059D";
+            if (condition == "windy-variant") return "\U000F059E";
+            return " ";
+          };
+          const auto condition_name = [](const std::string &condition) -> const char * {
+            if (condition == "clear-night") return "Clear night";
+            if (condition == "cloudy") return "Cloudy";
+            if (condition == "exceptional") return "Exceptional";
+            if (condition == "fog") return "Fog";
+            if (condition == "hail") return "Hail";
+            if (condition == "lightning") return "Lightning";
+            if (condition == "lightning-rainy") return "Thunderstorms";
+            if (condition == "partlycloudy") return "Partly cloudy";
+            if (condition == "pouring") return "Pouring";
+            if (condition == "rainy") return "Rainy";
+            if (condition == "snowy") return "Snowy";
+            if (condition == "snowy-rainy") return "Snow and rain";
+            if (condition == "sunny") return "Sunny";
+            if (condition == "windy") return "Windy";
+            if (condition == "windy-variant") return "Windy and cloudy";
+            return "Weather unavailable";
+          };
+          const bool fahrenheit = id(temp_unit).current_option() == "Fahrenheit";
+          const auto temperature_text = [fahrenheit](float value, const std::string &unit) -> std::string {
+            if (!std::isfinite(value) || (unit != "°C" && unit != "°F")) return "--";
+            if (fahrenheit && unit == "°C") value = value * 1.8f + 32.0f;
+            if (!fahrenheit && unit == "°F") value = (value - 32.0f) / 1.8f;
+            char text[32];
+            snprintf(text, sizeof(text), "%.0f°", value);
+            return text;
+          };
+          const std::string condition = id(weather_ha_connected) ? id(weather_condition).state : "unavailable";
+          const bool current_available = condition != "unavailable" && condition != "unknown" && !condition.empty();
+          lv_label_set_text(id(weather_current_icon), condition_icon(condition));
+          lv_label_set_text(id(weather_current_condition), condition_name(condition));
+          lv_label_set_text(id(weather_current_temperature), temperature_text(
+              current_available ? id(weather_current_temp).state : NAN, id(weather_temperature_unit).state).c_str());
+          char humidity[20] = "--%";
+          char wind[48] = "--";
+          if (current_available && std::isfinite(id(weather_current_humidity).state))
+            snprintf(humidity, sizeof(humidity), "%.0f%%", id(weather_current_humidity).state);
+          const auto &wind_unit = id(weather_wind_unit).state;
+          if (current_available && std::isfinite(id(weather_current_wind).state) &&
+              !wind_unit.empty() && wind_unit != "unknown" && wind_unit != "unavailable")
+            snprintf(wind, sizeof(wind), "%.0f %s", id(weather_current_wind).state, wind_unit.c_str());
+          const std::string details = std::string(humidity) + "  " + wind;
+          lv_label_set_text(id(weather_current_details), details.c_str());
+          lv_label_set_text(id(weather_current_unit), fahrenheit ? "°F" : "°C");
+          lv_obj_t *days[] = {id(weather_day_0), id(weather_day_1), id(weather_day_2), id(weather_day_3), id(weather_day_4), id(weather_day_5)};
+          lv_obj_t *icons[] = {id(weather_icon_0), id(weather_icon_1), id(weather_icon_2), id(weather_icon_3), id(weather_icon_4), id(weather_icon_5)};
+          lv_obj_t *highs[] = {id(weather_high_0), id(weather_high_1), id(weather_high_2), id(weather_high_3), id(weather_high_4), id(weather_high_5)};
+          lv_obj_t *lows[] = {id(weather_low_0), id(weather_low_1), id(weather_low_2), id(weather_low_3), id(weather_low_4), id(weather_low_5)};
+          for (size_t i = 0; i < 6; i++) {
+            lv_label_set_text(days[i], id(weather_forecast_days)[i].c_str());
+            lv_label_set_text(icons[i], condition_icon(id(weather_forecast_conditions)[i]));
+            lv_label_set_text(highs[i], temperature_text(id(weather_forecast_highs)[i], id(weather_forecast_unit)).c_str());
+            lv_label_set_text(lows[i], temperature_text(id(weather_forecast_lows)[i], id(weather_forecast_unit)).c_str());
+          }
+      - lvgl.label.update:
+          id: weather_forecast_message
+          text: !lambda return id(weather_forecast_status);
+      - if:
+          condition:
+            lambda: return id(weather_forecast_status).empty();
+          then:
+            - lvgl.widget.hide: weather_forecast_message
+          else:
+            - lvgl.widget.show: weather_forecast_message
+
+  - id: weather_forecast_failed
+    then:
+      - lambda: |-
+          id(weather_forecast_pending) = false;
+          id(weather_forecast_due) = true;
+          id(weather_forecast_unit).clear();
+          id(weather_forecast_status) = "Forecast unavailable";
+          for (size_t i = 0; i < 6; i++) {
+            id(weather_forecast_days)[i] = "--";
+            id(weather_forecast_conditions)[i].clear();
+            id(weather_forecast_highs)[i] = NAN;
+            id(weather_forecast_lows)[i] = NAN;
+          }
+      - script.execute: weather_render
+
+  # Expiry only marks the cache stale; it never fetches in the background.
+  # The next page entry requests a fresh forecast after the fixed 30-minute lifetime.
+  - id: weather_forecast_expire
+    mode: restart
+    then:
+      - delay: 30min
+      - lambda: id(weather_forecast_due) = true;
+
+  - id: weather_fetch_forecast
+    mode: single
+    then:
+      - if:
+          condition:
+            and:
+              - api.connected:
+              - lambda: return id(weather_ha_connected);
+          then:
+            - lambda: |-
+                id(weather_forecast_pending) = true;
+                id(weather_forecast_due) = false;
+            - script.execute: weather_forecast_expire
+            - homeassistant.action:
+                action: weather.get_forecasts
+                data:
+                  entity_id: ${weather_entity}
+                  type: daily
+                capture_response: true
+                # HA supplies local weekdays and bounds the response to six days.
+                # Return a native dictionary, not a JSON-encoded string.
+                response_template: >-
+                  {% set ns = namespace(days=[]) %}
+                  {% for f in (response.get('${weather_entity}', {}).get('forecast', []) or [])[:6] %}
+                    {% set dt = as_datetime(f.get('datetime'), none) %}
+                    {% set ns.days = ns.days + [dict(
+                      day=as_local(dt).strftime('%a') if dt is not none else '--',
+                      condition=f.get('condition', ''),
+                      high=f.get('temperature'), low=f.get('templow'))] %}
+                  {% endfor %}
+                  {{ dict(unit=state_attr('${weather_entity}', 'temperature_unit'), forecast=ns.days) }}
+                on_success:
+                  - if:
+                      condition:
+                        lambda: return id(weather_forecast_pending);
+                      then:
+                        - lambda: |-
+                            auto data = response["response"].as<JsonObjectConst>();
+                            auto forecast = data["forecast"].as<JsonArrayConst>();
+                            id(weather_forecast_pending) = false;
+                            id(weather_forecast_unit) = data["unit"].as<std::string>();
+                            id(weather_forecast_status) = forecast.size() == 0 ? "Forecast unavailable" : "";
+                            for (size_t i = 0; i < 6; i++) {
+                              auto day = forecast[i].as<JsonObjectConst>();
+                              id(weather_forecast_days)[i] = day["day"] | "--";
+                              id(weather_forecast_conditions)[i] = day["condition"] | "";
+                              id(weather_forecast_highs)[i] = day["high"].is<float>() ? day["high"].as<float>() : NAN;
+                              id(weather_forecast_lows)[i] = day["low"].is<float>() ? day["low"].as<float>() : NAN;
+                            }
+                        - script.execute: weather_render
+                on_error:
+                  - script.execute: weather_forecast_failed
+            # Keep mode: single active until the asynchronous response completes.
+            # Also recover when actions are not permitted or HA never responds.
+            - wait_until:
+                condition:
+                  lambda: return !id(weather_forecast_pending);
+                timeout: 35s
+            - if:
+                condition:
+                  lambda: return id(weather_forecast_pending);
+                then:
+                  - script.execute: weather_forecast_failed
+          else:
+            - script.execute: weather_forecast_failed
+
+  - id: weather_connected
+    mode: restart
+    then:
+      # HA starts listening for actions shortly after the API connection.
+      - delay: 3s
+      - lambda: id(weather_ha_connected) = true;
+      - script.execute: weather_render
+      # Forecast retrieval is deferred until Weather is opened.
+
 
   # UI-only hooks: safe when the Sendspin package is omitted.
   - id: update_sendspin_now_playing
@@ -2847,6 +3092,7 @@ script:
                   - lvgl.style.update:
                       id: label_text_color_blue
                       text_color: lightblue
+                      border_color: lightblue
                   - lambda: |-
                       auto color = lv_color_hex(0xFFFFFF);
                       lv_obj_set_style_line_color(id(minute_hand).obj, color, LV_PART_MAIN);
@@ -2906,6 +3152,7 @@ script:
                   - lvgl.style.update:
                       id: label_text_color_blue
                       text_color: lightblue
+                      border_color: lightblue
                   - lambda: |-
                       auto color = lv_color_hex(0xFFFFFF);
                       lv_obj_set_style_line_color(id(minute_hand).obj, color, LV_PART_MAIN);
@@ -2965,6 +3212,7 @@ script:
                   - lvgl.style.update:
                       id: label_text_color_blue
                       text_color: lightblue
+                      border_color: lightblue
                   - lambda: |-
                       auto color = lv_color_hex(0xFFFFFF);
                       lv_obj_set_style_line_color(id(minute_hand).obj, color, LV_PART_MAIN);
@@ -3024,6 +3272,7 @@ script:
                   - lvgl.style.update:
                       id: label_text_color_blue
                       text_color: blue
+                      border_color: blue
                   - lambda: |-
                       auto color = lv_color_hex(0x000000);
                       lv_obj_set_style_line_color(id(minute_hand).obj, color, LV_PART_MAIN);
@@ -3788,6 +4037,12 @@ select:
       - Fahrenheit
     initial_option: Celsius
     on_value:
+      # Restoring this select can precede LVGL setup; later changes render immediately.
+      - if:
+          condition:
+            lambda: return id(weather_current_temperature) != nullptr;
+          then:
+            - script.execute: weather_render
       - if:
           condition:
             lambda: return !id(init_in_progress);
@@ -4019,6 +4274,44 @@ number:
     mode: box
 
 globals:
+
+  # Weather caches use the source unit; conversion happens only when rendering.
+  - id: weather_ha_connected
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: weather_forecast_pending
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: weather_forecast_due
+    type: bool
+    restore_value: false
+    initial_value: 'true'
+  - id: weather_forecast_unit
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: weather_forecast_status
+    type: std::string
+    restore_value: false
+    initial_value: '"Loading forecast..."'
+  - id: weather_forecast_days
+    type: std::vector<std::string>
+    restore_value: false
+    initial_value: 'std::vector<std::string>(6, "--")'
+  - id: weather_forecast_conditions
+    type: std::vector<std::string>
+    restore_value: false
+    initial_value: 'std::vector<std::string>(6, "")'
+  - id: weather_forecast_highs
+    type: std::vector<float>
+    restore_value: false
+    initial_value: 'std::vector<float>(6, NAN)'
+  - id: weather_forecast_lows
+    type: std::vector<float>
+    restore_value: false
+    initial_value: 'std::vector<float>(6, NAN)'
 
   # Presentation state only; no Sendspin component IDs are required here.
   - id: sendspin_playing
@@ -4521,6 +4814,29 @@ font:
       '${font_alarm_icon_glyphs}'
 
 text_sensor:
+  - platform: homeassistant
+    id: weather_condition
+    entity_id: ${weather_entity}
+    internal: true
+    on_value:
+      - script.execute: weather_render
+
+  - platform: homeassistant
+    id: weather_temperature_unit
+    entity_id: ${weather_entity}
+    attribute: temperature_unit
+    internal: true
+    on_value:
+      - script.execute: weather_render
+
+  - platform: homeassistant
+    id: weather_wind_unit
+    entity_id: ${weather_entity}
+    attribute: wind_speed_unit
+    internal: true
+    on_value:
+      - script.execute: weather_render
+
   - platform: homeassistant
     id: cover1_state
     entity_id: ${cover1_entity}
@@ -8256,6 +8572,444 @@ lvgl:
                   x: 0
                   y: 10
 
+    - id: weather_page
+      skip: ${weather_page_hide_from_navigation}
+      on_load:
+        - script.execute: weather_render
+        - if:
+            condition:
+              lambda: return id(weather_forecast_due);
+            then:
+              - script.execute: weather_fetch_forecast
+      on_swipe_left:
+        - lambda: 'lv_indev_wait_release(lv_indev_get_act());'
+        - lvgl.page.next:
+      on_swipe_right:
+        - lambda: 'lv_indev_wait_release(lv_indev_get_act());'
+        - lvgl.page.previous:
+      widgets:
+        - obj:
+            styles: page_content
+            widgets:
+              - obj:
+                  align: TOP_MID
+                  styles: header_footer
+                  widgets:
+                    - label:
+                        text: '${weather_page_title}'
+                        y: 3
+                        align: CENTER
+                        text_align: CENTER
+                        styles: label_text_color
+              - obj:
+                  align: CENTER
+                  width: 100%
+                  height: ${page_content_height}
+                  pad_all: ${weather_content_padding}
+                  bg_opa: TRANSP
+                  border_width: 0
+                  scrollbar_mode: 'OFF'
+                  layout:
+                    type: GRID
+                    grid_columns: [FR(1)]
+                    grid_rows: [FR(62), 1, FR(38)]
+                    pad_row: 0
+                    pad_column: 0
+                  widgets:
+                    - obj:
+                        grid_cell_column_pos: 0
+                        grid_cell_row_pos: 0
+                        grid_cell_x_align: STRETCH
+                        grid_cell_y_align: STRETCH
+                        pad_all: 0
+                        border_width: 0
+                        bg_opa: TRANSP
+                        scrollbar_mode: 'OFF'
+                        layout:
+                          type: GRID
+                          grid_columns: [FR(24), FR(76)]
+                          grid_rows: [FR(1)]
+                          pad_row: 0
+                          pad_column: 0
+                        widgets:
+                          - obj:
+                              grid_cell_column_pos: 0
+                              grid_cell_row_pos: 0
+                              grid_cell_x_align: STRETCH
+                              grid_cell_y_align: STRETCH
+                              pad_all: 0
+                              border_width: 0
+                              bg_opa: TRANSP
+                              scrollbar_mode: 'OFF'
+                              layout:
+                                type: FLEX
+                                flex_flow: COLUMN
+                                flex_align_main: CENTER
+                                flex_align_cross: CENTER
+                                flex_align_track: CENTER
+                                pad_row: 0
+                                pad_column: 0
+                              widgets:
+                                - label:
+                                    id: weather_current_icon
+                                    text: " "
+                                    text_font: ${weather_current_icon_font}
+                                    styles: label_text_color
+                                - label:
+                                    id: weather_current_unit
+                                    text: "°C"
+                                    text_font: ${weather_detail_font}
+                                    styles: label_text_color_blue
+                          - obj:
+                              grid_cell_column_pos: 1
+                              grid_cell_row_pos: 0
+                              grid_cell_x_align: STRETCH
+                              grid_cell_y_align: STRETCH
+                              pad_all: 0
+                              border_width: 0
+                              bg_opa: TRANSP
+                              scrollbar_mode: 'OFF'
+                              layout:
+                                type: FLEX
+                                flex_flow: COLUMN
+                                flex_align_main: CENTER
+                                flex_align_cross: START
+                                flex_align_track: START
+                                pad_row: 0
+                                pad_column: 0
+                              widgets:
+                                - label:
+                                    id: weather_current_temperature
+                                    text: "--"
+                                    width: 100%
+                                    text_font: timefont_xlarge
+                                    styles: label_text_color
+                                    long_mode: CLIP
+                                - label:
+                                    id: weather_current_condition
+                                    text: "Weather unavailable"
+                                    width: 100%
+                                    text_font: ${weather_detail_font}
+                                    styles: label_text_color_blue
+                                    long_mode: SCROLL_CIRCULAR
+                                - label:
+                                    id: weather_current_details
+                                    text: "--%  --"
+                                    width: 100%
+                                    text_font: ${weather_detail_font}
+                                    styles: label_text_color_blue
+                                    long_mode: SCROLL_CIRCULAR
+                    - obj:
+                        grid_cell_column_pos: 0
+                        grid_cell_row_pos: 1
+                        grid_cell_x_align: STRETCH
+                        grid_cell_y_align: STRETCH
+                        styles: label_text_color_blue
+                        bg_opa: TRANSP
+                        border_side: TOP
+                        border_width: 1
+                        border_opa: 40%
+                        radius: 0
+                        pad_all: 0
+                    - obj:
+                        grid_cell_column_pos: 0
+                        grid_cell_row_pos: 2
+                        grid_cell_x_align: STRETCH
+                        grid_cell_y_align: STRETCH
+                        pad_all: 0
+                        border_width: 0
+                        bg_opa: TRANSP
+                        scrollbar_mode: 'OFF'
+                        widgets:
+                          - obj:
+                              width: 100%
+                              height: 100%
+                              pad_all: 0
+                              border_width: 0
+                              bg_opa: TRANSP
+                              scrollbar_mode: 'OFF'
+                              layout:
+                                type: GRID
+                                grid_columns: [FR(1), FR(1), FR(1), FR(1), FR(1), FR(1)]
+                                grid_rows: [FR(22), FR(34), FR(22), FR(22)]
+                                pad_row: 0
+                                pad_column: 0
+                              widgets:
+                                - label:
+                                    id: weather_day_0
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 0
+                                    grid_cell_row_pos: 0
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_icon_0
+                                    text: " "
+                                    text_font: ${weather_forecast_icon_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 0
+                                    grid_cell_row_pos: 1
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_high_0
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 0
+                                    grid_cell_row_pos: 2
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_low_0
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 0
+                                    grid_cell_row_pos: 3
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_day_1
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 1
+                                    grid_cell_row_pos: 0
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_icon_1
+                                    text: " "
+                                    text_font: ${weather_forecast_icon_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 1
+                                    grid_cell_row_pos: 1
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_high_1
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 1
+                                    grid_cell_row_pos: 2
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_low_1
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 1
+                                    grid_cell_row_pos: 3
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_day_2
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 2
+                                    grid_cell_row_pos: 0
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_icon_2
+                                    text: " "
+                                    text_font: ${weather_forecast_icon_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 2
+                                    grid_cell_row_pos: 1
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_high_2
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 2
+                                    grid_cell_row_pos: 2
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_low_2
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 2
+                                    grid_cell_row_pos: 3
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_day_3
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 3
+                                    grid_cell_row_pos: 0
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_icon_3
+                                    text: " "
+                                    text_font: ${weather_forecast_icon_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 3
+                                    grid_cell_row_pos: 1
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_high_3
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 3
+                                    grid_cell_row_pos: 2
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_low_3
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 3
+                                    grid_cell_row_pos: 3
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_day_4
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 4
+                                    grid_cell_row_pos: 0
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_icon_4
+                                    text: " "
+                                    text_font: ${weather_forecast_icon_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 4
+                                    grid_cell_row_pos: 1
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_high_4
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 4
+                                    grid_cell_row_pos: 2
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_low_4
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 4
+                                    grid_cell_row_pos: 3
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_day_5
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 5
+                                    grid_cell_row_pos: 0
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_icon_5
+                                    text: " "
+                                    text_font: ${weather_forecast_icon_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 5
+                                    grid_cell_row_pos: 1
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_high_5
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 5
+                                    grid_cell_row_pos: 2
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                                - label:
+                                    id: weather_low_5
+                                    text: "--"
+                                    text_font: ${weather_forecast_text_font}
+                                    styles: label_text_color_blue
+                                    text_align: CENTER
+                                    long_mode: CLIP
+                                    grid_cell_column_pos: 5
+                                    grid_cell_row_pos: 3
+                                    grid_cell_x_align: STRETCH
+                                    grid_cell_y_align: CENTER
+                          - label:
+                              id: weather_forecast_message
+                              text: "Loading forecast..."
+                              text_font: ${weather_detail_font}
+                              styles: [bg_color, label_text_color_blue]
+                              align: CENTER
+                              width: 100%
+                              text_align: CENTER
+                              long_mode: WRAP
+                              bg_opa: COVER
+
     - id: alarm_keypad_page
       skip: true
       widgets:
@@ -10645,6 +11399,7 @@ lvgl:
       line_color: 0xFFFFFF
     - id: label_text_color_blue
       text_color: lightblue
+      border_color: lightblue
     - id: bg_color
       bg_color: 0x000000
     - id: button_style
