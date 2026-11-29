@@ -333,7 +333,7 @@ substitutions:
 
 ################################### DO NOT CHANGE BELOW HERE UNLESS YOU ARE FAMILIAR WITH ESPHOME ###################################
 
-  project_version: "2026.11.29"
+  project_version: "2026.11.29.1"
 
 ###### Hardware Specific Configuration ######
 
@@ -608,6 +608,38 @@ esphome:
   min_version: 2026.11.0
   name_add_mac_suffix: false
   on_boot:
+    # The existing Sendspin source enables the native controller role. Keep
+    # registration guarded so omitting the optional package still works.
+    - priority: -100
+      then:
+        - lambda: |-
+            #ifdef USE_SENDSPIN_CONTROLLER
+            auto *hub = sendspin_::global_sendspin_hub;
+            if (hub == nullptr) return;
+            hub->add_group_update_callback([](const sendspin::GroupUpdateObject &group) {
+              if (group.playback_state.has_value()) {
+                id(sendspin_group_playing) = group.playback_state.value() == sendspin::SendspinPlaybackState::PLAYING;
+                id(refresh_sendspin_track_controls).execute();
+              }
+            });
+            hub->add_controller_state_callback([](const sendspin::ServerStateControllerObject &state) {
+              id(sendspin_previous_available) = false;
+              id(sendspin_next_available) = false;
+              for (const auto command : state.supported_commands) {
+                if (command == sendspin::SendspinControllerCommand::PREVIOUS)
+                  id(sendspin_previous_available) = true;
+                if (command == sendspin::SendspinControllerCommand::NEXT)
+                  id(sendspin_next_available) = true;
+              }
+              id(refresh_sendspin_track_controls).execute();
+            });
+            hub->add_controller_state_clear_callback([]() {
+              id(sendspin_group_playing) = false;
+              id(sendspin_previous_available) = false;
+              id(sendspin_next_available) = false;
+              id(refresh_sendspin_track_controls).execute();
+            });
+            #endif
     - priority: -150
       then:
         - delay: 300ms
@@ -1874,8 +1906,30 @@ script:
             - lvgl.page.show: media_page
             - script.execute: turn_on_led
 
+  - id: refresh_sendspin_track_controls
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(sendspin_playing) && !id(media_switcher_external) &&
+                     id(sendspin_group_playing) && id(sendspin_previous_available);
+          then:
+            - lvgl.widget.show: ico_media_previous
+          else:
+            - lvgl.widget.hide: ico_media_previous
+      - if:
+          condition:
+            lambda: |-
+              return id(sendspin_playing) && !id(media_switcher_external) &&
+                     id(sendspin_group_playing) && id(sendspin_next_available);
+          then:
+            - lvgl.widget.show: ico_media_next
+          else:
+            - lvgl.widget.hide: ico_media_next
+
   - id: refresh_sendspin_now_playing
     then:
+      - script.execute: refresh_sendspin_track_controls
       - if:
           condition:
             lambda: |-
@@ -4315,6 +4369,19 @@ globals:
 
   # Presentation state only; no Sendspin component IDs are required here.
   - id: sendspin_playing
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # Current server playback/capabilities; cleared on disconnect/deactivation.
+  - id: sendspin_group_playing
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: sendspin_previous_available
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: sendspin_next_available
     type: bool
     restore_value: false
     initial_value: 'false'
@@ -7626,6 +7693,27 @@ lvgl:
                                 ESP_LOGD("speaker_volume", "speaker_volume = %d", id(speaker_volume));
                             - script.execute: set_volume
                     - label:
+                        id: ico_media_previous
+                        hidden: true
+                        text: "\U000F04AE"
+                        text_font: icon_font_55
+                        align: CENTER
+                        text_align: CENTER
+                        text_color: blue
+                        grid_cell_column_pos: 0
+                        grid_cell_row_pos: 1
+                        grid_cell_x_align: STRETCH
+                        grid_cell_y_align: STRETCH
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: |-
+                                    return id(sendspin_playing) && !id(media_switcher_external) &&
+                                           id(sendspin_group_playing) && id(sendspin_previous_available);
+                                then:
+                                  - media_player.previous: speaker_media_player
+                    - label:
                         id: ico_media_2
                         text: "\U000F040E"
                         text_font: icon_font_55
@@ -7645,6 +7733,27 @@ lvgl:
                                   - media_player.play
                                 else:
                                   - media_player.stop
+                    - label:
+                        id: ico_media_next
+                        hidden: true
+                        text: "\U000F04AD"
+                        text_font: icon_font_55
+                        align: CENTER
+                        text_align: CENTER
+                        text_color: blue
+                        grid_cell_column_pos: 2
+                        grid_cell_row_pos: 1
+                        grid_cell_x_align: STRETCH
+                        grid_cell_y_align: STRETCH
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: |-
+                                    return id(sendspin_playing) && !id(media_switcher_external) &&
+                                           id(sendspin_group_playing) && id(sendspin_next_available);
+                                then:
+                                  - media_player.next: speaker_media_player
                     - label:
                         id: ico_media_3
                         text: "\U000F075D"
