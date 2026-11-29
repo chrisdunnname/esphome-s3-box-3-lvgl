@@ -129,7 +129,7 @@ substitutions:
   cover3_name: "Cover 3"
   cover3_entity: cover.cover3
   
-  media_page_title: "Media"
+  media_page_title: ""
   media_page_hide_from_navigation: false
   media_page_hide_switcher: true
   
@@ -325,6 +325,7 @@ substitutions:
 
 ###### Fonts & Icons ######
   font_glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~¡¢£€¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿ÀàÁáÂâÃãÄäĀāĂăÅåǺǻẠạĄąÆæǼǽĆćĈĉČčĊċÇçĎďĐđÐðÈèÉéÊêẼẽĚěËëĒēĔĕĖėẸẹĘęĜĝǦǧĞğĠġĢģĤĥĦħıÌìÍíÎîĨĩÏïĪīĬĭİỊịĮįȷĴĵĶķĸĹĺĽľĻļŁłĿŀŃńÑñŇňŅņƝɲŊŋŉÒòÓóÔôÕõÖöŌōŎŏŐőỌọǪǫØøǾǿŒœŔŕŘřŖŗŚśŜŝŠšŞşȘșẞßŤťŢţȚțŦŧÞþÙùÚúÛûŨũÜüŪūŬŭŮůŰűỤụŲųẀẁẂẃŴŵẄẅỲỳÝýŶŷỸỹŸÿȲȳŹźŽžŻżĲĳƏəАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧЩЬЫЪЭЮЯабвгдеёжзийклмнопрстуфхцчщьыъэюяμ–—ſ’…"
+  font_clock_glyphs: "0123456789" # Analogue dial labels only.
   font_time_glyphs: " 0123456789:APM°-."
   font_alarm_icon_glyphs: "\U000F009E"
   font_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/fonts/Montserrat-Regular.ttf
@@ -333,12 +334,16 @@ substitutions:
 
 ################################### DO NOT CHANGE BELOW HERE UNLESS YOU ARE FAMILIAR WITH ESPHOME ###################################
 
-  project_version: "2026.11.29.2"
+  project_version: "2026.11.30"
+
+  media_http_buffer_size: "250000"
+  speaker_buffer_duration: 500ms
+  lvgl_buffer_size: 50%
 
 ###### Hardware Specific Configuration ######
 
   font_bpp: 1 #1,2,4,8 - Higher bit depth increases flash usage
-  font_icon_bpp: 4 #1,2,4,8 - Higher bit depth increases flash usage
+  font_icon_bpp: 2 #1,2,4,8 - Higher bit depth increases flash usage
   image_byte_order: little_endian
   lvgl_byte_order: big_endian
   image_resize: 318x238 # 2px below width by height of screen
@@ -361,26 +366,41 @@ substitutions:
   taskbar_height: 30
   button_radius: 15
 
-  # Weather layout and logic are shared; only hardware sizing/fonts differ.
   weather_content_padding: 3
   weather_current_icon_font: icon_font_55
   weather_detail_font: my_font12
   weather_forecast_text_font: my_font12
   weather_forecast_icon_font: iconfont_small
 
+  media_padding: 5
+  media_controls_timeout: 10s
+  media_time_height: 16
+  media_gap: 4
+  media_button_height: 38
+  media_bar_height: 3
+  media_title_y: 0
+  media_artist_y: 28
+  media_progress_y: 74
+  media_time_y: 54
+  media_control_font: icon_font_30
+  media_volume_font: labelfont_large
+  media_title_font: my_font16
+  media_switcher_width: 34
+  media_switcher_height: 20
+
   # Native artwork reserves two RGB565 frame buffers at this size.
   sendspin_artwork_resize: 320x180
   sendspin_text_inset: 8
-  sendspin_text_width: 226
-  sendspin_title_height: 22
-  sendspin_artist_height: 18
+  sendspin_text_width: 234
+  sendspin_title_height: 28
+  sendspin_artist_height: 22
 
   # External HA now-playing layout matches the internal media view.
   external_artwork_resize: 320x180
   external_text_inset: 8
-  external_text_width: 226
-  external_title_height: 22
-  external_artist_height: 18
+  external_text_width: 234
+  external_title_height: 28
+  external_artist_height: 22
 
   # These definitions are instantiated only by the optional Sendspin package.
   sendspin_now_playing_images:
@@ -412,29 +432,61 @@ substitutions:
             id: sendspin_artwork_ready
             value: 'false'
         - script.execute: refresh_sendspin_now_playing
+  sendspin_now_playing_on_state: &sendspin_now_playing_update
+    - script.execute:
+        id: update_sendspin_now_playing
+        active: !lambda |-
+          const bool source_active = id(sendspin_source).get_state() == media_source::MediaSourceState::PLAYING;
+          id(sendspin_audio_active) = source_active;
+          // A paused Sendspin stream may release its audio pipeline while retaining metadata.
+          return source_active || (id(sendspin_paused) && id(sendspin_controller_ready) &&
+                 id(speaker_media_player).state != media_player::MEDIA_PLAYER_STATE_PLAYING);
+        title: !lambda return id(sendspin_track_title).state;
+        artist: !lambda return id(sendspin_track_artist).state;
+  sendspin_now_playing_sensors:
+    - platform: sendspin
+      id: sendspin_track_progress
+      sendspin_id: sendspin_hub
+      type: track_progress
+      internal: true
+      on_value:
+        - lambda: id(sendspin_progress) = x / 1000.0f;
+        # Reuse the native progress report to catch source takeovers, without
+        # copying metadata or touching controls when the source is unchanged.
+        - if:
+            condition:
+              lambda: return id(sendspin_audio_active) != (id(sendspin_source).get_state() == media_source::MediaSourceState::PLAYING);
+            then: *sendspin_now_playing_update
+        - if:
+            condition:
+              lambda: return !id(media_switcher_external);
+            then:
+              - script.execute: refresh_media_progress
+    - platform: sendspin
+      id: sendspin_track_duration
+      sendspin_id: sendspin_hub
+      type: track_duration
+      internal: true
+      on_value:
+        - lambda: id(sendspin_duration) = x / 1000.0f;
+        - script.execute: refresh_media_progress
   sendspin_now_playing_text_sensors:
     - platform: sendspin
       id: sendspin_track_title
       sendspin_id: sendspin_hub
       type: title
       internal: true
+      on_value:
+        then: *sendspin_now_playing_update
     - platform: sendspin
       id: sendspin_track_artist
       sendspin_id: sendspin_hub
       type: artist
       internal: true
-  sendspin_now_playing_on_state: &sendspin_now_playing_update
-    - script.execute:
-        id: update_sendspin_now_playing
-        active: !lambda |-
-          return id(sendspin_source).get_state() == media_source::MediaSourceState::PLAYING;
-        title: !lambda return id(sendspin_track_title).state;
-        artist: !lambda return id(sendspin_track_artist).state;
-  sendspin_now_playing_intervals:
-    # Source state can change without changing the combined player state (TTS,
-    # source takeover). Metadata can also arrive after playback has started.
-    - interval: 100ms
-      then: *sendspin_now_playing_update
+      on_value:
+        then: *sendspin_now_playing_update
+  # Progress reports also check source transitions; no separate metadata poll.
+  sendspin_now_playing_intervals: []
 
 esp32:
   board: esp32s3box
@@ -466,8 +518,12 @@ power_management:
     enable_light_sleep: false
 
 psram:
+  ignore_not_found: false # Require PSRAM; enables PSRAM-aware network buffers.
   mode: octal
   speed: 80MHz
+
+network:
+  enable_high_performance: true
 
 logger:
   hardware_uart: USB_SERIAL_JTAG
@@ -505,6 +561,11 @@ touchscreen:
       number: GPIO3
       ignore_strapping_warning: true
     on_touch:
+      - if:
+          condition:
+            lvgl.page.is_showing: media_page
+          then:
+            - script.stop: media_idle_timeout
       - lambda: ESP_LOGD("touchscreen", "on_touch");
     on_release:
       then:
@@ -519,6 +580,12 @@ touchscreen:
               - lvgl.page.is_showing: saver_page
             then:
               - script.execute: draw_display
+        - if:
+            condition:
+              lvgl.page.is_showing: media_page
+            then:
+              - script.execute: media_artwork_touch
+
 
 i2s_audio:
   - id: audio_bus
@@ -630,22 +697,45 @@ esphome:
               }
             });
             hub->add_controller_state_callback([](const sendspin::ServerStateControllerObject &state) {
-              id(sendspin_previous_available) = false;
-              id(sendspin_next_available) = false;
-              for (const auto command : state.supported_commands) {
-                if (command == sendspin::SendspinControllerCommand::PREVIOUS)
-                  id(sendspin_previous_available) = true;
-                if (command == sendspin::SendspinControllerCommand::NEXT)
-                  id(sendspin_next_available) = true;
-              }
+              id(sendspin_controller_ready) = true;
+              id(sendspin_commands) = 0;
+              for (const auto command : state.supported_commands)
+                id(sendspin_commands) |= 1UL << static_cast<unsigned>(command);
+              id(sendspin_previous_available) = (id(sendspin_commands) & (1UL << static_cast<unsigned>(sendspin::SendspinControllerCommand::PREVIOUS))) != 0;
+              id(sendspin_next_available) = (id(sendspin_commands) & (1UL << static_cast<unsigned>(sendspin::SendspinControllerCommand::NEXT))) != 0;
+              id(sendspin_shuffle) = state.shuffle;
+              id(sendspin_repeat) = state.repeat == sendspin::SendspinRepeatMode::ALL ? 1 :
+                                    state.repeat == sendspin::SendspinRepeatMode::ONE ? 2 : 0;
               id(refresh_sendspin_track_controls).execute();
             });
             hub->add_controller_state_clear_callback([]() {
+              id(sendspin_controller_ready) = false;
               id(sendspin_group_playing) = false;
+              id(sendspin_paused) = false;
+              id(sendspin_commands) = 0;
               id(sendspin_previous_available) = false;
               id(sendspin_next_available) = false;
+              id(sendspin_shuffle) = false;
+              id(sendspin_repeat) = 0;
+              id(sendspin_progress) = NAN;
+              id(sendspin_duration) = NAN;
               id(refresh_sendspin_track_controls).execute();
             });
+            #ifdef USE_SENDSPIN_METADATA
+            hub->add_metadata_update_callback([](const sendspin::ServerMetadataStateObject &metadata) {
+              const bool paused = metadata.progress.has_value() && metadata.progress.value().playback_speed == 0;
+              if (id(sendspin_paused) != paused) {
+                id(sendspin_paused) = paused;
+                // Metadata may pause after the source-state callback has run.
+                // Reconcile now; there is no fallback metadata timer anymore.
+                id(update_sendspin_now_playing).execute(
+                    id(sendspin_audio_active) || (paused && id(sendspin_controller_ready) &&
+                      id(speaker_media_player).state != media_player::MEDIA_PLAYER_STATE_PLAYING),
+                    id(sendspin_title), id(sendspin_artist));
+                id(refresh_sendspin_track_controls).execute();
+              }
+            });
+            #endif
             #endif
     - priority: -150
       then:
@@ -706,6 +796,14 @@ api:
           - script.execute: clear_external_now_playing
           - lambda: |-
               id(ha_media_status).publish_state("");
+              id(ha_external_features).publish_state(NAN);
+              id(ha_external_volume).publish_state(NAN);
+              id(ha_external_position).publish_state(NAN);
+              id(ha_external_duration).publish_state(NAN);
+              id(ha_external_shuffle).publish_state("");
+              id(ha_external_repeat).publish_state("");
+              id(ha_external_muted).publish_state("");
+              id(ha_external_position_updated_at).publish_state("");
               id(ha_external_media_title).publish_state("");
               id(ha_external_media_artist).publish_state("");
               id(ha_external_media_picture).publish_state("");
@@ -749,6 +847,15 @@ time:
           - script.execute: time_update
 
 interval:
+  # Only HA position needs a display clock; Sendspin's native sensor supplies its own.
+  # Paused/stopped views and all buttons/volume are updated by events.
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: return id(media_switcher_external) && id(ha_media_status).state == "playing";
+          then:
+            - script.execute: refresh_media_progress
   - interval: 15s #requires WIFI
     then:
       - if:
@@ -826,6 +933,46 @@ light:
                   - script.execute: pause_display
 
 sensor:
+  - platform: homeassistant
+    id: ha_external_features
+    entity_id: media_player.${external_media_player}
+    attribute: supported_features
+    internal: true
+    on_value:
+      - script.execute: refresh_media_controls
+
+  - platform: homeassistant
+    id: ha_external_volume
+    entity_id: media_player.${external_media_player}
+    attribute: volume_level
+    internal: true
+    on_value:
+      - script.execute: refresh_media_controls
+
+  - platform: homeassistant
+    id: ha_external_duration
+    entity_id: media_player.${external_media_player}
+    attribute: media_duration
+    internal: true
+    on_value:
+      - script.execute: refresh_media_progress
+
+  - platform: homeassistant
+    id: ha_external_position
+    entity_id: media_player.${external_media_player}
+    attribute: media_position
+    internal: true
+    on_value:
+      - lambda: |-
+          id(external_position_received) = millis();
+          id(external_timing_pending) = true;
+          if (!std::isfinite(x)) {
+            id(external_position_value) = NAN;
+            id(external_progress_frozen) = NAN;
+          }
+      - script.execute: update_external_progress
+      - script.execute: refresh_media_progress
+
   - platform: homeassistant
     id: weather_current_temp
     entity_id: ${weather_entity}
@@ -1252,7 +1399,7 @@ speaker:
     bits_per_sample: 16bit
     channel: mono
     audio_dac: es8311_dac
-    buffer_duration: 100ms
+    buffer_duration: ${speaker_buffer_duration}
 
   - id: mixing_speaker
     platform: mixer
@@ -1293,6 +1440,7 @@ media_source:
     task_stack_in_psram: true
   - platform: audio_http
     id: media_http_source
+    buffer_size: ${media_http_buffer_size}
     task_stack_in_psram: true
   - platform: audio_file
     id: media_file_source
@@ -1334,7 +1482,6 @@ media_player:
               - lvgl.label.update:
                   id: lbl_media_playing
                   text: "Playing"
-                  text_color: lime
             else:
               - lambda: |-
                   id(media_state) = false;
@@ -1344,6 +1491,17 @@ media_player:
               - script.execute: set_uimode
         - script.execute: restore_media_volume
         - script.execute: refresh_sendspin_now_playing
+        # Volume/mute changes also publish IDLE; restart listening only on entry.
+        - if:
+            condition:
+              lambda: |-
+                static int previous_state = -1;
+                const auto state = id(speaker_media_player).state;
+                const bool entered_idle = state == media_player::MEDIA_PLAYER_STATE_IDLE && previous_state != state;
+                previous_state = state;
+                return entered_idle;
+            then:
+              - script.execute: start_wake_word
     on_play:
       - lambda: ESP_LOGD("media_player", "on_play");
       - if:
@@ -1366,18 +1524,20 @@ media_player:
           then:
             - lambda: id(voice_assistant_phase) = ${voice_assist_muted_phase_id};
             - script.execute: draw_display
-    on_idle:
-      - lambda: ESP_LOGD("media_player", "on_idle");
-      - script.execute: start_wake_word
     on_pause:
-      - media_player.stop
+      - if:
+          condition:
+            lambda: return !id(sendspin_playing);
+          then:
+            - media_player.stop: speaker_media_player
     on_volume:
       - lambda: |-
           ESP_LOGD("media_player.on_volume", "Volume: %f", x);
       - lambda: id(speaker_volume) = int(x * 10) ;
       - lvgl.bar.update:
           id: bar_volume
-          value: !lambda return id(speaker_volume) * 10 ;
+          value: !lambda return int(std::round(id(speaker_media_player).volume * 100));
+      - script.execute: refresh_media_controls
 
 micro_wake_word:
   id: mww
@@ -1657,6 +1817,163 @@ voice_assistant:
     - script.execute: draw_display
 
 script:
+
+  # Reapply only visibility after metadata/view changes; artwork and progress stay live.
+  - id: hide_media_chrome
+    then:
+      - if:
+          condition:
+            lambda: return id(media_artwork_view);
+          then:
+            - lvgl.widget.hide:
+                - obj_media
+                - obj_ext_media
+                - obj_media_switcher
+                - lbl_sendspin_title
+                - lbl_sendspin_artist
+                - lbl_external_title
+                - lbl_external_artist
+                - lbl_media_playing
+                - lbl_ext_media_playing
+
+  # Evaluate on player/artwork/view events, never on a polling timer.
+  - id: update_media_artwork_state
+    then:
+      - if:
+          condition: &media_artwork_allowed
+            lambda: |-
+              if (!id(media_page).is_showing()) return false;
+              if (id(media_switcher_external))
+                return id(ha_media_status).state == "playing" && id(external_artwork_ready);
+              return id(sendspin_playing) && id(sendspin_audio_active) &&
+                     id(sendspin_group_playing) && !id(sendspin_paused) &&
+                     id(speaker_media_player).state == media_player::MEDIA_PLAYER_STATE_PLAYING &&
+                     id(sendspin_artwork_ready);
+          then:
+            - if:
+                condition:
+                  lambda: return !id(media_artwork_eligible) || id(media_artwork_external) != id(media_switcher_external);
+                then:
+                  - globals.set:
+                      id: media_artwork_eligible
+                      value: 'true'
+                  - globals.set:
+                      id: media_artwork_external
+                      value: !lambda return id(media_switcher_external);
+                  - if:
+                      condition:
+                        lambda: return id(media_artwork_view);
+                      then:
+                        - script.execute: media_show_controls
+                      else:
+                        - script.execute: media_idle_timeout
+          else:
+            - globals.set:
+                id: media_artwork_eligible
+                value: 'false'
+            - script.stop: media_idle_timeout
+            - if:
+                condition:
+                  lambda: return id(media_artwork_view);
+                then:
+                  - script.execute: media_show_controls
+
+  # Physical release resets the countdown only for an eligible visible player.
+  - id: media_artwork_touch
+    then:
+      - script.execute: update_media_artwork_state
+      - if:
+          condition:
+            lambda: return id(media_artwork_eligible) && !id(media_artwork_view);
+          then:
+            - script.execute: media_idle_timeout
+
+  - id: media_idle_timeout
+    mode: restart
+    then:
+      - if:
+          condition: *media_artwork_allowed
+          then:
+            - delay: ${media_controls_timeout}
+            - if:
+                condition:
+                  and:
+                    - *media_artwork_allowed
+                    - lambda: return !id(media_artwork_view);
+                then:
+                  - globals.set:
+                      id: media_artwork_view
+                      value: 'true'
+                  - script.execute: hide_media_chrome
+                  # Move the timing panel to the content edge; the bar stays below the labels.
+                  - lvgl.widget.update:
+                      id: obj_media_timing
+                      align: BOTTOM_MID
+                      y: 0
+                      height: ${media_bar_height + media_gap + media_time_height}
+                  - lvgl.widget.update:
+                      id: bar_media_progress
+                      bg_opa: 80%
+                  - lvgl.widget.show: bar_media_progress
+                  - lvgl.widget.update:
+                      id: obj_sendspin_artwork
+                      bg_image_opa: 100%
+                  - lvgl.widget.update:
+                      id: obj_external_artwork
+                      bg_image_opa: 100%
+                  - lvgl.widget.show: obj_media_wake_overlay
+
+  - id: media_show_controls
+    then:
+      # Restoring widgets refreshes metadata; avoid re-entering the state policy.
+      - globals.set:
+          id: media_artwork_restoring
+          value: 'true'
+      - globals.set:
+          id: media_artwork_view
+          value: 'false'
+      - lvgl.widget.update:
+          id: obj_media_timing
+          align: TOP_MID
+          y: ${media_time_y}
+          height: ${media_progress_y - media_time_y + media_bar_height}
+      - lvgl.widget.update:
+          id: bar_media_progress
+          bg_opa: 40%
+      - lvgl.widget.update:
+          id: obj_sendspin_artwork
+          bg_image_opa: 45%
+      - lvgl.widget.update:
+          id: obj_external_artwork
+          bg_image_opa: 45%
+      - lvgl.widget.show:
+          - obj_media_switcher
+          - lbl_sendspin_title
+          - lbl_sendspin_artist
+          - lbl_external_title
+          - lbl_external_artist
+      - if:
+          condition:
+            lambda: return id(media_switcher_external);
+          then:
+            - lvgl.widget.show: obj_ext_media
+            - lvgl.widget.hide: obj_media
+          else:
+            - lvgl.widget.show: obj_media
+            - lvgl.widget.show: bar_volume
+            - lvgl.widget.hide: obj_ext_media
+      # Existing refreshes restore fallback labels and confirmed capabilities.
+      - script.execute: refresh_sendspin_now_playing
+      # Restore on release: the wake tap never reaches a transport/volume button.
+      - lvgl.widget.hide: obj_media_wake_overlay
+      - globals.set:
+          id: media_artwork_restoring
+          value: 'false'
+      - if:
+          condition: *media_artwork_allowed
+          then:
+            - script.execute: media_idle_timeout
+
   # Keep weather presentation and data flow identical on the S3 and P4.
   - id: weather_render
     then:
@@ -1922,29 +2239,167 @@ script:
 
   - id: refresh_sendspin_track_controls
     then:
+      - script.execute: refresh_media_controls
+
+
+  # Native speaker_source actions route to its local playlist after a paused
+  # Sendspin source releases the pipeline. Forward only that case to the native hub.
+  - id: sendspin_paused_control
+    parameters:
+      command: int
+    then:
+      - lambda: |-
+          #ifdef USE_SENDSPIN_CONTROLLER
+          auto *hub = sendspin_::global_sendspin_hub;
+          if (hub != nullptr && id(sendspin_playing) && id(sendspin_controller_ready) &&
+              command >= 0 && command < 12 && (id(sendspin_commands) & (1UL << command)))
+            hub->send_client_command(static_cast<sendspin::SendspinControllerCommand>(command));
+          #endif
+
+  # Capability/state projection only; all commands remain native YAML actions.
+  - id: refresh_media_controls
+    then:
+      - lambda: |-
+          const auto &status = id(ha_media_status).state;
+          const bool external_ready = status != "" && status != "unknown" && status != "unavailable";
+          const bool external_track = status == "playing" || status == "paused" || status == "buffering";
+          const float features = id(ha_external_features).state;
+          const uint32_t caps = external_ready && std::isfinite(features) && features >= 0 ? uint32_t(features) : 0;
+          const bool internal_track = id(sendspin_playing) && id(sendspin_controller_ready);
+          const uint32_t commands = internal_track ? id(sendspin_commands) : 0;
+          const bool internal_playing = internal_track ? id(sendspin_group_playing) :
+              id(speaker_media_player).state == media_player::MEDIA_PLAYER_STATE_PLAYING;
+          const auto &shuffle = id(ha_external_shuffle).state;
+          const bool shuffle_known = shuffle == "on" || shuffle == "off" || shuffle == "true" || shuffle == "false" || shuffle == "True" || shuffle == "False";
+          const bool shuffled = shuffle == "on" || shuffle == "true" || shuffle == "True";
+          const auto &repeat = id(ha_external_repeat).state;
+          const auto &mute = id(ha_external_muted).state;
+          const bool mute_known = mute == "on" || mute == "off" || mute == "true" || mute == "false" || mute == "True" || mute == "False";
+          const bool muted = mute == "on" || mute == "true" || mute == "True";
+          if (external_ready && mute_known && id(ext_media_mute).state != muted) {
+            id(external_mute_sync) = true;
+            id(ext_media_mute).publish_state(muted);
+            id(external_mute_sync) = false;
+          }
+          // Cycle off/all/one, skipping modes not advertised by this server.
+          const int repeat_commands[] = {7, 9, 8};
+          id(sendspin_repeat_next) = -1;
+          for (int step = 1; step < 3; step++) {
+            const int command = repeat_commands[(id(sendspin_repeat) + step) % 3];
+            if (commands & (1UL << command)) {
+              id(sendspin_repeat_next) = command;
+              break;
+            }
+          }
+          // Events keep state current while hidden. on_load refreshes widgets.
+          if (!id(media_page).is_showing()) return;
+          auto label_text = [](lv_obj_t *label, const char *value) {
+            if (strcmp(lv_label_get_text(label), value) != 0) lv_label_set_text(label, value);
+          };
+          auto state = [](lv_obj_t *obj, bool enabled, bool checked = false) {
+            if (enabled) lv_obj_remove_state(obj, LV_STATE_DISABLED);
+            else lv_obj_add_state(obj, LV_STATE_DISABLED);
+            if (checked) lv_obj_add_state(obj, LV_STATE_CHECKED);
+            else lv_obj_remove_state(obj, LV_STATE_CHECKED);
+          };
+          // Native Sendspin enum order: play, pause, stop, next, previous,
+          // volume, mute, repeat_off, repeat_one, repeat_all, shuffle, unshuffle.
+          state(id(btn_media_previous), internal_track && id(sendspin_previous_available));
+          state(id(btn_media_next), internal_track && id(sendspin_next_available));
+          state(id(btn_media_transport), !id(sendspin_playing) || (commands & (1UL << (internal_playing ? 1 : 0))));
+          state(id(btn_media_shuffle), commands & (1UL << (id(sendspin_shuffle) ? 11 : 10)), id(sendspin_shuffle));
+          state(id(btn_media_repeat), id(sendspin_repeat_next) >= 0, id(sendspin_repeat) != 0);
+          state(id(btn_media_mute), !id(output_audio).state, id(speaker_media_player).is_muted());
+          state(id(btn_media_down), true);
+          state(id(btn_media_up), true);
+          state(id(btn_ext_media_previous), external_track && (caps & 16));
+          state(id(btn_ext_media_next), external_track && (caps & 32));
+          state(id(btn_ext_media_transport), caps & (status == "playing" ? 1 : 16384));
+          state(id(btn_ext_media_shuffle), external_track && (caps & 32768) && shuffle_known, shuffled);
+          state(id(btn_ext_media_repeat), external_track && (caps & 262144) &&
+                (repeat == "off" || repeat == "all" || repeat == "one"), repeat == "all" || repeat == "one");
+          state(id(btn_ext_media_mute), (caps & 8) && mute_known, muted);
+          state(id(btn_ext_media_down), caps & 1024);
+          state(id(btn_ext_media_up), caps & 1024);
+          label_text(id(ico_media_2), internal_track ? (internal_playing ? "\U000F03E4" : "\U000F040A") :
+                            (internal_playing ? "\U000F04DB" : "\U000F040A"));
+          label_text(id(ico_ext_media_2), status == "playing" ? "\U000F03E4" : "\U000F040A");
+          label_text(id(ico_media_repeat), id(sendspin_repeat) == 2 ? "\U000F0458" : "\U000F0456");
+          label_text(id(ico_ext_media_repeat), repeat == "one" ? "\U000F0458" : "\U000F0456");
+          label_text(id(lbl_media_mute), id(speaker_media_player).is_muted() ? "\U000F0581" : "\U000F057E");
+          label_text(id(lbl_ext_media_mute), muted ? "\U000F0581" : "\U000F057E");
+          const float internal_volume = id(speaker_media_player).volume;
+          const float external_volume = external_ready ? id(ha_external_volume).state : NAN;
+          auto volume = [&label_text](float value, lv_obj_t *label, lv_obj_t *bar) {
+            const bool valid = std::isfinite(value) && value >= 0 && value <= 1;
+            const int percent = valid ? int(std::round(value * 100)) : 0;
+            char text[8];
+            if (valid) snprintf(text, sizeof(text), "%d%%", percent);
+            else snprintf(text, sizeof(text), "--%%");
+            label_text(label, text);
+            if (lv_bar_get_value(bar) != percent) lv_bar_set_value(bar, percent, LV_ANIM_OFF);
+          };
+          volume(internal_volume, id(lbl_media_volume), id(bar_volume));
+          volume(external_volume, id(lbl_ext_media_volume), id(bar_ext_volume));
+      - script.execute: refresh_media_progress
+
+  # Timing only: never formats volume, decodes capabilities or touches buttons.
       - if:
           condition:
-            lambda: |-
-              return id(sendspin_playing) && !id(media_switcher_external) &&
-                     id(sendspin_group_playing) && id(sendspin_previous_available);
+            lambda: return !id(media_artwork_restoring);
           then:
-            - lvgl.widget.show: ico_media_previous
-          else:
-            - lvgl.widget.hide: ico_media_previous
-      - if:
-          condition:
-            lambda: |-
-              return id(sendspin_playing) && !id(media_switcher_external) &&
-                     id(sendspin_group_playing) && id(sendspin_next_available);
-          then:
-            - lvgl.widget.show: ico_media_next
-          else:
-            - lvgl.widget.hide: ico_media_next
+            - script.execute: update_media_artwork_state
+
+  - id: refresh_media_progress
+    then:
+      - lambda: |-
+          const bool ext = id(media_switcher_external);
+          const auto &status = id(ha_media_status).state;
+          const bool external_track = status == "playing" || status == "paused" || status == "buffering";
+          const bool internal_track = id(sendspin_playing) && id(sendspin_controller_ready);
+          float position = ext ? id(external_position_value) : id(sendspin_progress);
+          float duration = ext ? id(ha_external_duration).state : id(sendspin_duration);
+          if (ext) {
+            if (!external_track || id(external_position_track) != id(ha_media_title).state) position = NAN;
+            if (status == "playing" && std::isfinite(position)) {
+              // HA position timestamps are UTC. A receipt-time fallback also works before time sync.
+              const auto now = id(ha_time).utcnow();
+              if (now.is_valid() && std::isfinite(id(external_position_epoch)))
+                position += std::max(0.0, double(now.timestamp) - id(external_position_epoch));
+              else position += uint32_t(millis() - id(external_position_received)) / 1000.0f;
+              id(external_progress_frozen) = position;
+            } else if (status == "paused" && std::isfinite(id(external_progress_frozen))) {
+              position = id(external_progress_frozen);
+            }
+            if (!external_track) position = duration = NAN;
+          } else if (!internal_track) position = duration = NAN;
+          const bool valid_duration = std::isfinite(duration) && duration > 0;
+          const bool valid_position = std::isfinite(position) && position >= 0;
+          if (valid_duration && valid_position) position = std::min(position, duration);
+          if (!id(media_page).is_showing()) return;
+          auto label_text = [](lv_obj_t *label, const char *value) {
+            if (strcmp(lv_label_get_text(label), value) != 0) lv_label_set_text(label, value);
+          };
+          auto timestamp = [&label_text](float seconds, bool valid, lv_obj_t *label) {
+            char text[20];
+            if (!valid) snprintf(text, sizeof(text), "--:--");
+            else {
+              unsigned value = unsigned(std::min(seconds, 359999.0f));
+              if (value >= 3600) snprintf(text, sizeof(text), "%u:%02u:%02u", value / 3600, value / 60 % 60, value % 60);
+              else snprintf(text, sizeof(text), "%u:%02u", value / 60, value % 60);
+            }
+            label_text(label, text);
+          };
+          timestamp(position, valid_position, id(lbl_media_elapsed));
+          timestamp(duration, valid_duration, id(lbl_media_duration));
+          const int value = valid_duration && valid_position ? int(position / duration * 1000) : 0;
+          if (lv_bar_get_value(id(bar_media_progress)) != value)
+            lv_bar_set_value(id(bar_media_progress), value, LV_ANIM_OFF);
+
 
   - id: refresh_sendspin_now_playing
     then:
       - script.execute: refresh_external_now_playing
-      - script.execute: refresh_sendspin_track_controls
       - if:
           condition:
             lambda: |-
@@ -1978,15 +2433,64 @@ script:
                   - lvgl.widget.hide: lbl_media_playing
 
   # HA pushes state/attributes separately; coalesce each burst without polling.
+      - script.execute: hide_media_chrome
+      - if:
+          condition:
+            lambda: return !id(media_artwork_restoring);
+          then:
+            - script.execute: update_media_artwork_state
+
+  - id: update_external_progress
+    mode: restart
+    then:
+      - delay: 250ms
+      - lambda: |-
+          const auto &status = id(ha_media_status).state;
+          if (status != "playing" && status != "paused" && status != "buffering") return;
+          if (!id(external_timing_pending)) return;
+          id(external_timing_pending) = false;
+          // Ignore an old track's cached position if this burst supplied no position.
+          if (id(external_position_track) != id(ha_media_title).state &&
+              uint32_t(millis() - id(external_position_received)) > 500) return;
+          id(external_position_value) = id(ha_external_position).state;
+          id(external_progress_frozen) = id(external_position_value);
+          id(external_position_track) = id(ha_media_title).state;
+          const auto &reported = id(ha_external_position_updated_at).state;
+          // Parse HA's ISO-8601 UTC timestamp; reject missing/malformed/offset timestamps.
+          id(external_position_epoch) = NAN;
+          int year, month, day, hour, minute, second, consumed = 0;
+          if (sscanf(reported.c_str(), "%d-%d-%dT%d:%d:%d%n", &year, &month, &day, &hour, &minute, &second, &consumed) == 6) {
+            std::string suffix = reported.substr(consumed);
+            double fraction = 0;
+            if (!suffix.empty() && suffix[0] == '.') {
+              char *end = nullptr;
+              fraction = strtod(suffix.c_str(), &end);
+              suffix = end;
+            }
+            if ((suffix == "+00:00" || suffix == "Z") && year >= 2020 && month >= 1 && month <= 12 &&
+                day >= 1 && day <= 31 && hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && second >= 0 && second < 60) {
+              ESPTime timestamp{};
+              timestamp.year = year;
+              timestamp.month = month;
+              timestamp.day_of_month = day;
+              timestamp.hour = hour;
+              timestamp.minute = minute;
+              timestamp.second = second;
+              timestamp.recalc_timestamp_utc(false);
+              id(external_position_epoch) = double(timestamp.timestamp) + fraction;
+            }
+          }
+      - script.execute: refresh_media_progress
+
   - id: update_external_now_playing
     mode: restart
     then:
       - delay: 250ms
       - if:
           condition:
-            text_sensor.state:
-              id: ha_media_status
-              state: playing
+            lambda: |-
+              const auto &state = id(ha_media_status).state;
+              return state == "playing" || state == "paused" || state == "buffering";
           then:
             - if:
                 condition:
@@ -2046,6 +2550,13 @@ script:
 
   - id: clear_external_now_playing
     then:
+      - script.stop: update_external_progress
+      - lambda: |-
+          id(external_position_value) = NAN;
+          id(external_progress_frozen) = NAN;
+          id(external_position_epoch) = NAN;
+          id(external_position_track).clear();
+          id(external_timing_pending) = false;
       - script.stop: update_external_now_playing
       - lvgl.widget.hide: obj_external_now_playing
       - lvgl.widget.hide: obj_external_artwork
@@ -2077,10 +2588,11 @@ script:
 
   - id: refresh_external_now_playing
     then:
+      - script.execute: refresh_media_controls
       - if:
           condition:
             lambda: |-
-              return id(media_switcher_external) && id(ha_media_status).state == "playing" &&
+              return id(media_switcher_external) && (id(ha_media_status).state == "playing" || id(ha_media_status).state == "paused" || id(ha_media_status).state == "buffering") &&
                      (id(external_artwork_ready) || !id(external_media_title).empty() ||
                       !id(external_media_artist).empty());
           then:
@@ -2108,6 +2620,12 @@ script:
                   - lvgl.widget.show: lbl_ext_media_playing
                 else:
                   - lvgl.widget.hide: lbl_ext_media_playing
+      - script.execute: hide_media_chrome
+      - if:
+          condition:
+            lambda: return !id(media_artwork_restoring);
+          then:
+            - script.execute: update_media_artwork_state
 
   - id: configure_climate_ac_presets
     then:
@@ -2272,6 +2790,7 @@ script:
                                       return (id(voice_assistant_phase) == ${voice_assist_timer_finished_phase_id});
                                   - lambda: |-
                                       return (id(voice_assistant_phase) == ${voice_assist_timer_finishing_phase_id});
+                                  - lvgl.page.is_showing: media_page
                                   - lvgl.page.is_showing: notification_page
                                   - lvgl.page.is_showing: image_page
                                   - lvgl.page.is_showing: alarm_keypad_page
@@ -2470,7 +2989,7 @@ script:
       - lambda: ESP_LOGD("media_player.volume_set", "speaker_volume = %.1f", id(speaker_volume) * 0.1);
       - lvgl.bar.update:
           id: bar_volume
-          value: !lambda return id(speaker_volume) * 10 ;
+          value: !lambda return int(std::round(id(speaker_media_player).volume * 100));
 
   # Scheduling never wakes the backlight; automatic and manual entry share one sequence.
   - id: saver_enabled
@@ -3519,6 +4038,16 @@ script:
                         bg_color: 0xFFFFFF
                         bg_grad_color: 0xFFFFFF
                         text_color: 0x000000
+            - lvgl.style.update:
+                id: media_text_style
+                text_color: !lambda |-
+                  return lv_color_hex(id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF);
+            - lvgl.style.update:
+                id: media_button_style
+                text_color: !lambda |-
+                  return lv_color_hex(id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF);
+                bg_color: !lambda |-
+                  return lv_color_hex(id(uimode).current_option() == "Light" ? 0xFFFFFF : 0x000000);
             - lambda: strncpy(id(current_uimode), id(uimode).current_option().c_str(), 50);
             - lvgl.widget.redraw:
 
@@ -3830,7 +4359,6 @@ switch:
           id: speaker_media_player
       - lvgl.label.update:
           id: lbl_media_mute
-          text_color: red
           text: !lambda |-
               static char buf[10];
               std::string icon;
@@ -3840,7 +4368,8 @@ switch:
       - lvgl.bar.update:
           id: bar_volume
           indicator:
-            bg_color: red
+            bg_color: 0x32B5F6
+      - script.execute: refresh_media_controls
     on_turn_off:
       - if:
           condition:
@@ -3850,7 +4379,6 @@ switch:
                 id: speaker_media_player
       - lvgl.label.update:
           id: lbl_media_mute
-          text_color: lime
           text: !lambda |-
               static char buf[10];
               std::string icon;
@@ -3860,7 +4388,8 @@ switch:
       - lvgl.bar.update:
           id: bar_volume
           indicator:
-            bg_color: lime
+            bg_color: 0x32B5F6
+      - script.execute: refresh_media_controls
 
   - platform: template
     name: "Reboot Schedule"
@@ -4055,34 +4584,29 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
     entity_category: config
     on_turn_on:
-      - homeassistant.action:
-          action: media_player.volume_mute
-          data:
-            entity_id: media_player.${external_media_player}
-      - lvgl.label.update:
-          id: lbl_ext_media_mute
-          text_color: red
-          text: !lambda |-
-            static char buf[10];
-            std::string icon;
-            icon = "\U000F0581";
-            snprintf(buf, sizeof(buf), "%s", icon.c_str());
-            return buf;
+      - if:
+          condition:
+            lambda: return !id(external_mute_sync) && !lv_obj_has_state(id(btn_ext_media_mute), LV_STATE_DISABLED);
+          then:
+            - homeassistant.action:
+                action: media_player.volume_mute
+                data:
+                  entity_id: media_player.${external_media_player}
+                  is_volume_muted: 'true'
+      - script.execute: refresh_media_controls
+
     on_turn_off:
-      - homeassistant.action:
-          action: media_player.volume_mute
-          data:
-            entity_id: media_player.${external_media_player}
-      - lvgl.label.update:
-          id: lbl_ext_media_mute
-          text_color: lime
-          text: !lambda |-
-            static char buf[10];
-            std::string icon;
-            icon = "\U000F057E";
-            snprintf(buf, sizeof(buf), "%s", icon.c_str());
-            return buf;
-    
+      - if:
+          condition:
+            lambda: return !id(external_mute_sync) && !lv_obj_has_state(id(btn_ext_media_mute), LV_STATE_DISABLED);
+          then:
+            - homeassistant.action:
+                action: media_player.volume_mute
+                data:
+                  entity_id: media_player.${external_media_player}
+                  is_volume_muted: 'false'
+      - script.execute: refresh_media_controls
+
   - platform: lvgl
     name: "Alarm Clock 1"
     id: alarmclock
@@ -4475,6 +4999,89 @@ number:
     mode: box
 
 globals:
+  - id: media_artwork_eligible
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: media_artwork_external
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: media_artwork_restoring
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+  - id: media_artwork_view
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+  - id: sendspin_repeat_next
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: sendspin_audio_active
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: external_timing_pending
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: sendspin_controller_ready
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: sendspin_paused
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: sendspin_commands
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: sendspin_shuffle
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: sendspin_repeat
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: sendspin_progress
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: sendspin_duration
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: external_position_received
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: external_position_epoch
+    type: double
+    restore_value: false
+    initial_value: 'NAN'
+  - id: external_position_value
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: external_progress_frozen
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: external_position_track
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: external_mute_sync
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
 
   # External media presentation caches; never restored across boots.
   - id: external_media_title
@@ -4902,7 +5509,7 @@ font:
     size: 16
     bpp: ${font_bpp}
     glyphs:
-      '${font_time_glyphs}'
+      '${font_clock_glyphs}'
 
   - file: ${font_file}
     id: labelfont_large
@@ -4930,6 +5537,9 @@ font:
     size: 45
     bpp: ${font_icon_bpp}
     glyphs: &icon_glyphs
+      - "\U000F049D" # shuffle
+      - "\U000F0456" # repeat
+      - "\U000F0458" # repeat-once
       - "\U000F0079"#battery 100%
       - "\U000F007A"#battery 10%
       - "\U000F007B"#battery 20%
@@ -5056,19 +5666,99 @@ font:
     id: icon_font
     size: 14
     bpp: ${font_icon_bpp}
-    glyphs: *icon_glyphs
+    # Next-alarm indicator; identical glyphs on S3 and P4.
+    glyphs:
+      - "\U000F0020" # alarmclock
 
   - file: ${icon_font_file}
     id: iconfont_small
     size: 20
     bpp: ${font_icon_bpp}
-    glyphs: *icon_glyphs
+    # Shared status, battery, adjustment and forecast icons for S3/P4.
+    glyphs:
+      - "\U000F0020" # alarmclock
+      - "\U000F0079" # battery 100%
+      - "\U000F007A" # battery 10%
+      - "\U000F007B" # battery 20%
+      - "\U000F007C" # battery 30%
+      - "\U000F007D" # battery 40%
+      - "\U000F007E" # battery 50%
+      - "\U000F007F" # battery 60%
+      - "\U000F0080" # battery 70%
+      - "\U000F0081" # battery 80%
+      - "\U000F0082" # battery 90%
+      - "\U000F008E" # mdi-battery-outline
+      - "\U000F0091" # mdi-battery-unknown
+      - "\U000F00DF" # brightness
+      - "\U000F015A" # close-circle-outline
+      - "\U000F036C" # microphone on
+      - "\U000F036D" # microphone off
+      - "\U000F051B" # timer
+      - "\U000F0565" # arming
+      - "\U000F0590" # cloudy
+      - "\U000F0591" # fog
+      - "\U000F0592" # hail
+      - "\U000F0593" # lightning
+      - "\U000F0594" # clear-night
+      - "\U000F0595" # partlycloudy
+      - "\U000F0596" # pouring
+      - "\U000F0597" # rainy
+      - "\U000F0598" # snowy
+      - "\U000F0599" # sunny
+      - "\U000F059D" # windy
+      - "\U000F059E" # windy-variant
+      - "\U000F067E" # lightning-rainy
+      - "\U000F067F" # snowy-rainy
+      - "\U000F068A" # alarm home
+      - "\U000F068E" # alarm snooze
+      - "\U000F06A5" # power-plug
+      - "\U000F07D0" # api connected
+      - "\U000F099D" # alarm away
+      - "\U000F099E" # disarmed
+      - "\U000F0B26" # down
+      - "\U000F0B2C" # up
+      - "\U000F0F2F" # exceptional
+      - "\U000F1828" # armed night
 
   - file: ${icon_font_file}
     id: icon_font_30
     size: 30
     bpp: ${font_icon_bpp}
-    glyphs: *icon_glyphs
+    # Shared climate, cover, media and weather icons for S3/P4.
+    glyphs:
+      - "\U000F0047" # arrow-down-bold-circle
+      - "\U000F0210" # fan
+      - "\U000F03E4" # pause
+      - "\U000F040A" # play
+      - "\U000F040E" # play/pause
+      - "\U000F0456" # repeat
+      - "\U000F0458" # repeat-once
+      - "\U000F049D" # shuffle
+      - "\U000F04AD" # next track
+      - "\U000F04AE" # previous track
+      - "\U000F04DB" # stop
+      - "\U000F050F" # temp sensor
+      - "\U000F057E" # speaker on
+      - "\U000F0581" # speaker off
+      - "\U000F0590" # cloudy
+      - "\U000F0591" # fog
+      - "\U000F0592" # hail
+      - "\U000F0593" # lightning
+      - "\U000F0594" # clear-night
+      - "\U000F0595" # partlycloudy
+      - "\U000F0596" # pouring
+      - "\U000F0597" # rainy
+      - "\U000F0598" # snowy
+      - "\U000F0599" # sunny
+      - "\U000F059D" # windy
+      - "\U000F059E" # windy-variant
+      - "\U000F067E" # lightning-rainy
+      - "\U000F067F" # snowy-rainy
+      - "\U000F075D" # vol plus
+      - "\U000F075E" # vol minus
+      - "\U000F0CE1" # arrow-up-bold-circle
+      - "\U000F0F2F" # exceptional
+      - "\U000F14E4" # sunny-off
 
   - file: ${icon_font_file}
     id: icon_font_80
@@ -5078,6 +5768,39 @@ font:
       '${font_alarm_icon_glyphs}'
 
 text_sensor:
+  - platform: homeassistant
+    id: ha_external_shuffle
+    entity_id: media_player.${external_media_player}
+    attribute: shuffle
+    internal: true
+    on_value:
+      - script.execute: refresh_media_controls
+
+  - platform: homeassistant
+    id: ha_external_repeat
+    entity_id: media_player.${external_media_player}
+    attribute: repeat
+    internal: true
+    on_value:
+      - script.execute: refresh_media_controls
+
+  - platform: homeassistant
+    id: ha_external_muted
+    entity_id: media_player.${external_media_player}
+    attribute: is_volume_muted
+    internal: true
+    on_value:
+      - script.execute: refresh_media_controls
+
+  - platform: homeassistant
+    id: ha_external_position_updated_at
+    entity_id: media_player.${external_media_player}
+    attribute: media_position_updated_at
+    internal: true
+    on_value:
+      - lambda: id(external_timing_pending) = true;
+      - script.execute: update_external_progress
+
   - platform: homeassistant
     id: weather_condition
     entity_id: ${weather_entity}
@@ -5386,9 +6109,8 @@ text_sensor:
             text: !lambda return x;
         - if:
             condition:
-              text_sensor.state:
-                id: ha_media_status
-                state: playing
+              lambda: |-
+                return x == "playing" || x == "paused" || x == "buffering";
             then:
               - script.execute: update_external_now_playing
             else:
@@ -5436,6 +6158,17 @@ text_sensor:
     entity_id: media_player.${external_media_player}
     id: ha_media_title
     attribute: media_content_id
+    on_value:
+      - if:
+          condition:
+            lambda: return x != id(external_position_track);
+          then:
+            - lambda: |-
+                id(external_position_value) = NAN;
+                id(external_progress_frozen) = NAN;
+                id(external_position_epoch) = NAN;
+      - script.execute: update_external_progress
+      - script.execute: refresh_media_progress
 
   - platform: homeassistant
     name: "Alarm Status"
@@ -6111,7 +6844,7 @@ lvgl:
       long_press_time: 65ms
   bottom_layer:
     bg_color: 0x000000
-  buffer_size: 100%
+  buffer_size: ${lvgl_buffer_size}
   byte_order: ${lvgl_byte_order}
   # on_idle:
     # - timeout: 1s
@@ -7824,6 +8557,14 @@ lvgl:
 
     - id: media_page
       skip: ${media_page_hide_from_navigation}
+      on_load:
+        - script.execute: media_show_controls
+        - script.execute: update_media_artwork_state
+      on_unload:
+        - script.stop: media_idle_timeout
+        - globals.set:
+            id: media_artwork_eligible
+            value: 'false'
       on_swipe_left:
         - lambda: 'lv_indev_wait_release(lv_indev_get_act());'
         - lvgl.page.next:
@@ -7845,7 +8586,6 @@ lvgl:
                         text_align: CENTER
                         styles: label_text_color
 
-              # Declared before controls so artwork/text stay behind them.
               - obj:
                   id: obj_sendspin_now_playing
                   hidden: true
@@ -7874,31 +8614,27 @@ lvgl:
                     - label:
                         id: lbl_sendspin_title
                         clickable: false
-                        align: TOP_LEFT
-                        x: ${sendspin_text_inset}
-                        y: ${sendspin_text_inset}
+                        align: TOP_MID
+                        y: ${media_title_y}
                         width: ${sendspin_text_width}
                         height: ${sendspin_title_height}
                         text: ""
-                        text_align: LEFT
-                        text_font: labelfont_large
-                        text_color: 0xFFFFFF
+                        text_align: CENTER
+                        text_font: ${media_title_font}
+                        styles: media_text_style
                         long_mode: DOT
                     - label:
                         id: lbl_sendspin_artist
                         clickable: false
-                        align: TOP_LEFT
-                        x: ${sendspin_text_inset}
-                        y: ${sendspin_text_inset + sendspin_title_height}
+                        align: TOP_MID
+                        y: ${media_artist_y}
                         width: ${sendspin_text_width}
                         height: ${sendspin_artist_height}
                         text: ""
-                        text_align: LEFT
-                        text_font: my_font16
-                        text_color: 0xDDDDDD
+                        text_align: CENTER
+                        text_font: my_font
+                        styles: media_text_style
                         long_mode: DOT
-
-              # Declared before controls so artwork/text stay behind them.
               - obj:
                   id: obj_external_now_playing
                   hidden: true
@@ -7927,349 +8663,734 @@ lvgl:
                     - label:
                         id: lbl_external_title
                         clickable: false
-                        align: TOP_LEFT
-                        x: ${external_text_inset}
-                        y: ${external_text_inset}
+                        align: TOP_MID
+                        y: ${media_title_y}
                         width: ${external_text_width}
                         height: ${external_title_height}
                         text: ""
-                        text_align: LEFT
-                        text_font: labelfont_large
-                        text_color: 0xFFFFFF
+                        text_align: CENTER
+                        text_font: ${media_title_font}
+                        styles: media_text_style
                         long_mode: DOT
                     - label:
                         id: lbl_external_artist
                         clickable: false
-                        align: TOP_LEFT
-                        x: ${external_text_inset}
-                        y: ${external_text_inset + external_title_height}
+                        align: TOP_MID
+                        y: ${media_artist_y}
                         width: ${external_text_width}
                         height: ${external_artist_height}
                         text: ""
-                        text_align: LEFT
-                        text_font: my_font16
-                        text_color: 0xDDDDDD
+                        text_align: CENTER
+                        text_font: my_font
+                        styles: media_text_style
                         long_mode: DOT
-
               - obj:
-                  id: obj_media
                   align: CENTER
                   width: 100%
                   height: ${page_content_height}
-                  pad_all: 6
+                  clickable: false
+                  scrollable: false
+                  pad_all: ${media_padding}
+                  pad_bottom: 0
+                  border_width: 0
                   bg_opa: TRANSP
-                  border_opa: TRANSP
-                  layout:
-                    pad_row: 6
-                    pad_column: 8
-                    type: GRID
-                    grid_columns: [FR(1), FR(1), FR(1)]
-                    grid_rows: [FR(34), FR(33), FR(33)]
                   widgets:
-                    - label:
-                        id: ico_media_1
-                        text: "\U000F075E"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
-                        grid_cell_column_pos: 0
-                        grid_cell_row_pos: 2
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
-                        on_long_press:
-                          then:
-                            - lambda: |-
-                                if (id(speaker_volume) > 0) {
-                                  id(speaker_volume) -= 1;
-                                }
-                            - lambda: |-
-                                ESP_LOGD("speaker_volume", "speaker_volume = %d", id(speaker_volume));
-                            - script.execute: set_volume
-                    - label:
-                        id: ico_media_previous
-                        hidden: true
-                        text: "\U000F04AE"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
-                        grid_cell_column_pos: 0
-                        grid_cell_row_pos: 1
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
-                        on_long_press:
-                          then:
-                            - if:
-                                condition:
-                                  lambda: |-
-                                    return id(sendspin_playing) && !id(media_switcher_external) &&
-                                           id(sendspin_group_playing) && id(sendspin_previous_available);
-                                then:
-                                  - media_player.previous: speaker_media_player
-                    - label:
-                        id: ico_media_2
-                        text: "\U000F040E"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
-                        grid_cell_column_pos: 1
-                        grid_cell_row_pos: 1
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
-                        on_long_press:
-                          then:
-                            - if:
-                                condition:
-                                  media_player.is_idle:
-                                then:
-                                  - media_player.play
-                                else:
-                                  - media_player.stop
-                    - label:
-                        id: ico_media_next
-                        hidden: true
-                        text: "\U000F04AD"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
-                        grid_cell_column_pos: 2
-                        grid_cell_row_pos: 1
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
-                        on_long_press:
-                          then:
-                            - if:
-                                condition:
-                                  lambda: |-
-                                    return id(sendspin_playing) && !id(media_switcher_external) &&
-                                           id(sendspin_group_playing) && id(sendspin_next_available);
-                                then:
-                                  - media_player.next: speaker_media_player
-                    - label:
-                        id: ico_media_3
-                        text: "\U000F075D"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
-                        grid_cell_column_pos: 2
-                        grid_cell_row_pos: 2
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
-                        on_long_press:
-                          then:
-                            - lambda: |-
-                                if (id(speaker_volume) < 10) {
-                                  id(speaker_volume) += 1;
-                                }
-                            - lambda: |-
-                                ESP_LOGD("speaker_volume", "speaker_volume = %d", id(speaker_volume));
-                            - script.execute: set_volume
-                    - label:
-                        id: lbl_media_mute
-                        text: "\U000F057E"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: lime
-                        grid_cell_column_pos: 1
-                        grid_cell_row_pos: 2
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
-                        on_long_press:
-                          then:
-                            - switch.toggle: media_mute
-              - label:
-                  id: lbl_media_playing
+                    - obj:
+                        id: obj_media_timing
+                        align: TOP_MID
+                        y: ${media_time_y}
+                        width: 100%
+                        height: ${media_progress_y - media_time_y + media_bar_height}
+                        clickable: false
+                        scrollable: false
+                        pad_all: 0
+                        border_width: 0
+                        radius: 0
+                        bg_opa: TRANSP
+                        widgets:
+                          - bar:
+                              id: bar_media_progress
+                              clickable: false
+                              align: BOTTOM_MID
+                              y: 0
+                              width: 100%
+                              height: ${media_bar_height}
+                              styles: media_progress_style
+                              min_value: 0
+                              max_value: 1000
+                              value: 0
+                              indicator:
+                                bg_color: 0x32B5F6
+                          - label:
+                              id: lbl_media_elapsed
+                              text: "--:--"
+                              align: TOP_LEFT
+                              y: 0
+                              text_font: my_font12
+                              styles: media_text_style
+                          - label:
+                              id: lbl_media_duration
+                              text: "--:--"
+                              align: TOP_RIGHT
+                              y: 0
+                              text_font: my_font12
+                              styles: media_text_style
+              - obj:
+                  id: obj_media
+                  hidden: false
                   align: CENTER
-                  text_align: CENTER
-                  text_font: labelfont_large
-                  text: "Nothing Playing"
-                  styles: label_text_color_blue
-                  y: -45
-              - bar:
-                  id: bar_volume
-                  align: CENTER          
-                  height: 4
                   width: 100%
-                  y: 85
-                  styles: bg_color
+                  height: ${page_content_height}
+                  pad_all: ${media_padding}
                   bg_opa: TRANSP
-                  indicator:
-                    bg_color: lime
-                  value: 100
-                  min_value: 0
-                  max_value: 100
+                  border_width: 0
+                  scrollable: false
+                  layout:
+                    type: GRID
+                    pad_row: ${media_gap}
+                    pad_column: ${media_gap}
+                    grid_columns: [FR(1), FR(1), FR(1), FR(1), FR(1)]
+                    grid_rows: [FR(1), "${media_button_height}", "${media_button_height}"]
+                  widgets:
+                    - button:
+                        <<: &media_control_button
+                          state:
+                            disabled: true
+                          styles: media_button_style
+                          grid_cell_x_align: STRETCH
+                          grid_cell_y_align: STRETCH
+                          checked:
+                            styles: [media_button_style, media_button_active_style]
+                          pressed:
+                            styles: [media_button_style, media_button_active_style]
+                          disabled:
+                            styles: [media_button_style, media_button_disabled_style]
+                        id: btn_media_shuffle
+                        grid_cell_column_pos: 0
+                        grid_cell_row_pos: 1
+                        widgets:
+                          - label:
+                              id: ico_media_shuffle
+                              styles: media_text_style
+                              text: "\U000F049D"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_shuffle), LV_STATE_DISABLED);
+                                then:
+                                  - if:
+                                      condition:
+                                        lambda: return id(sendspin_shuffle);
+                                      then:
+                                        - if:
+                                            condition:
+                                              lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                            then:
+                                              - media_player.unshuffle: speaker_media_player
+                                            else:
+                                              - script.execute:
+                                                  id: sendspin_paused_control
+                                                  command: 11
+                                      else:
+                                        - if:
+                                            condition:
+                                              lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                            then:
+                                              - media_player.shuffle: speaker_media_player
+                                            else:
+                                              - script.execute:
+                                                  id: sendspin_paused_control
+                                                  command: 10
+                    - button:
+                        <<: *media_control_button
+                        id: btn_media_previous
+                        grid_cell_column_pos: 1
+                        grid_cell_row_pos: 1
+                        widgets:
+                          - label:
+                              id: ico_media_previous
+                              styles: media_text_style
+                              text: "\U000F04AE"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_previous), LV_STATE_DISABLED);
+                                then:
+                                  - if:
+                                      condition:
+                                        lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                      then:
+                                        - media_player.previous: speaker_media_player
+                                      else:
+                                        - script.execute:
+                                            id: sendspin_paused_control
+                                            command: 4
+                    - button:
+                        <<: *media_control_button
+                        id: btn_media_transport
+                        grid_cell_column_pos: 2
+                        grid_cell_row_pos: 1
+                        widgets:
+                          - label:
+                              id: ico_media_2
+                              styles: media_text_style
+                              text: "\U000F040E"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_transport), LV_STATE_DISABLED);
+                                then:
+                                  - if:
+                                      condition:
+                                        lambda: return id(sendspin_playing) && id(sendspin_controller_ready);
+                                      then:
+                                        - if:
+                                            condition:
+                                              lambda: return id(sendspin_group_playing);
+                                            then:
+                                              - if:
+                                                  condition:
+                                                    lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                                  then:
+                                                    - media_player.pause: speaker_media_player
+                                                  else:
+                                                    - script.execute:
+                                                        id: sendspin_paused_control
+                                                        command: 1
+                                            else:
+                                              - if:
+                                                  condition:
+                                                    lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                                  then:
+                                                    - media_player.play: speaker_media_player
+                                                  else:
+                                                    - script.execute:
+                                                        id: sendspin_paused_control
+                                                        command: 0
+                                      else:
+                                        - if:
+                                            condition:
+                                              media_player.is_idle: speaker_media_player
+                                            then:
+                                              - if:
+                                                  condition:
+                                                    lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                                  then:
+                                                    - media_player.play: speaker_media_player
+                                                  else:
+                                                    - script.execute:
+                                                        id: sendspin_paused_control
+                                                        command: 0
+                                            else:
+                                              - media_player.stop: speaker_media_player
+                    - button:
+                        <<: *media_control_button
+                        id: btn_media_next
+                        grid_cell_column_pos: 3
+                        grid_cell_row_pos: 1
+                        widgets:
+                          - label:
+                              id: ico_media_next
+                              styles: media_text_style
+                              text: "\U000F04AD"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_next), LV_STATE_DISABLED);
+                                then:
+                                  - if:
+                                      condition:
+                                        lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                      then:
+                                        - media_player.next: speaker_media_player
+                                      else:
+                                        - script.execute:
+                                            id: sendspin_paused_control
+                                            command: 3
+                    - button:
+                        <<: *media_control_button
+                        id: btn_media_repeat
+                        grid_cell_column_pos: 4
+                        grid_cell_row_pos: 1
+                        widgets:
+                          - label:
+                              id: ico_media_repeat
+                              styles: media_text_style
+                              text: "\U000F0456"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_repeat), LV_STATE_DISABLED);
+                                then:
+                                  - if:
+                                      condition:
+                                        lambda: return id(sendspin_repeat_next) == 9;
+                                      then:
+                                        - if:
+                                            condition:
+                                              lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                            then:
+                                              - media_player.repeat_all: speaker_media_player
+                                            else:
+                                              - script.execute:
+                                                  id: sendspin_paused_control
+                                                  command: 9
+                                      else:
+                                        - if:
+                                            condition:
+                                              lambda: return id(sendspin_repeat_next) == 8;
+                                            then:
+                                              - if:
+                                                  condition:
+                                                    lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                                  then:
+                                                    - media_player.repeat_one: speaker_media_player
+                                                  else:
+                                                    - script.execute:
+                                                        id: sendspin_paused_control
+                                                        command: 8
+                                            else:
+                                              - if:
+                                                  condition:
+                                                    lambda: return !id(sendspin_playing) || id(sendspin_audio_active);
+                                                  then:
+                                                    - media_player.repeat_off: speaker_media_player
+                                                  else:
+                                                    - script.execute:
+                                                        id: sendspin_paused_control
+                                                        command: 7
+                    - button:
+                        <<: *media_control_button
+                        id: btn_media_mute
+                        grid_cell_column_pos: 0
+                        grid_cell_row_pos: 2
+                        widgets:
+                          - label:
+                              id: lbl_media_mute
+                              styles: media_text_style
+                              text: "\U000F057E"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_mute), LV_STATE_DISABLED);
+                                then:
+                                  - switch.toggle: media_mute
+                    - button:
+                        <<: *media_control_button
+                        id: btn_media_down
+                        grid_cell_column_pos: 1
+                        grid_cell_row_pos: 2
+                        widgets:
+                          - label:
+                              id: ico_media_1
+                              styles: media_text_style
+                              text: "\U000F075E"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_down), LV_STATE_DISABLED);
+                                then:
+                                  - media_player.volume_down: speaker_media_player
+                    - button:
+                        <<: *media_control_button
+                        id: btn_media_up
+                        grid_cell_column_pos: 4
+                        grid_cell_row_pos: 2
+                        widgets:
+                          - label:
+                              id: ico_media_3
+                              styles: media_text_style
+                              text: "\U000F075D"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_up), LV_STATE_DISABLED);
+                                then:
+                                  - media_player.volume_up: speaker_media_player
+                    - obj:
+                        grid_cell_column_pos: 2
+                        grid_cell_column_span: 2
+                        grid_cell_row_pos: 2
+                        grid_cell_x_align: STRETCH
+                        grid_cell_y_align: STRETCH
+                        pad_all: 0
+                        bg_opa: TRANSP
+                        border_width: 0
+                        scrollable: false
+                        widgets:
+                          - label:
+                              id: lbl_media_volume
+                              text: "--%"
+                              styles: media_text_style
+                              text_font: ${media_volume_font}
+                              align: TOP_MID
+                          - bar:
+                              id: bar_volume
+                              align: BOTTOM_MID
+                              width: 100%
+                              height: ${media_bar_height}
+                              styles: media_progress_style
+                              min_value: 0
+                              max_value: 100
+                              value: 0
+                              indicator:
+                                bg_color: 0x32B5F6
               - obj:
                   id: obj_ext_media
                   hidden: true
                   align: CENTER
                   width: 100%
                   height: ${page_content_height}
-                  pad_all: 6
+                  pad_all: ${media_padding}
                   bg_opa: TRANSP
-                  border_opa: TRANSP
+                  border_width: 0
+                  scrollable: false
                   layout:
-                    pad_row: 6
-                    pad_column: 8
                     type: GRID
-                    grid_columns: [FR(1), FR(1), FR(1)]
-                    grid_rows: [FR(34), FR(33), FR(33)]
+                    pad_row: ${media_gap}
+                    pad_column: ${media_gap}
+                    grid_columns: [FR(1), FR(1), FR(1), FR(1), FR(1)]
+                    grid_rows: [FR(1), "${media_button_height}", "${media_button_height}"]
                   widgets:
-                    - label:
-                        id: ico_ext_media_1
-                        text: "\U000F04AE"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
+                    - button:
+                        <<: *media_control_button
+                        id: btn_ext_media_shuffle
                         grid_cell_column_pos: 0
                         grid_cell_row_pos: 1
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
+                        widgets:
+                          - label:
+                              id: ico_ext_media_shuffle
+                              styles: media_text_style
+                              text: "\U000F049D"
+                              text_font: ${media_control_font}
+                              align: CENTER
                         on_long_press:
                           then:
-                            - homeassistant.action:
-                                action: media_player.media_previous_track
-                                data:
-                                  entity_id: media_player.${external_media_player}
-                    - label:
-                        id: ico_ext_media_2
-                        text: "\U000F040E"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_shuffle), LV_STATE_DISABLED);
+                                then:
+                                  - homeassistant.action:
+                                      action: media_player.shuffle_set
+                                      data:
+                                        entity_id: media_player.${external_media_player}
+                                        shuffle: !lambda |-
+                                          const auto &value = id(ha_external_shuffle).state;
+                                          return std::string(value == "on" || value == "true" || value == "True" ? "false" : "true");
+                    - button:
+                        <<: *media_control_button
+                        id: btn_ext_media_previous
                         grid_cell_column_pos: 1
                         grid_cell_row_pos: 1
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
+                        widgets:
+                          - label:
+                              id: ico_ext_media_1
+                              styles: media_text_style
+                              text: "\U000F04AE"
+                              text_font: ${media_control_font}
+                              align: CENTER
                         on_long_press:
                           then:
-                            - homeassistant.action:
-                                action: media_player.media_pause
-                                data:
-                                  entity_id: media_player.${external_media_player}
-                    - label:
-                        id: ico_ext_media_3
-                        text: "\U000F04AD"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_previous), LV_STATE_DISABLED);
+                                then:
+                                  - homeassistant.action:
+                                      action: media_player.media_previous_track
+                                      data:
+                                        entity_id: media_player.${external_media_player}
+                    - button:
+                        <<: *media_control_button
+                        id: btn_ext_media_transport
                         grid_cell_column_pos: 2
                         grid_cell_row_pos: 1
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
+                        widgets:
+                          - label:
+                              id: ico_ext_media_2
+                              styles: media_text_style
+                              text: "\U000F040E"
+                              text_font: ${media_control_font}
+                              align: CENTER
                         on_long_press:
                           then:
-                            - homeassistant.action:
-                                action: media_player.media_next_track
-                                data:
-                                  entity_id: media_player.${external_media_player}
-                    - label:
-                        id: ico_ext_media_4
-                        text: "\U000F075E"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_transport), LV_STATE_DISABLED);
+                                then:
+                                  - if:
+                                      condition:
+                                        lambda: return id(ha_media_status).state == "playing";
+                                      then:
+                                        - homeassistant.action:
+                                            action: media_player.media_pause
+                                            data:
+                                              entity_id: media_player.${external_media_player}
+                                      else:
+                                        - homeassistant.action:
+                                            action: media_player.media_play
+                                            data:
+                                              entity_id: media_player.${external_media_player}
+                    - button:
+                        <<: *media_control_button
+                        id: btn_ext_media_next
+                        grid_cell_column_pos: 3
+                        grid_cell_row_pos: 1
+                        widgets:
+                          - label:
+                              id: ico_ext_media_3
+                              styles: media_text_style
+                              text: "\U000F04AD"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_next), LV_STATE_DISABLED);
+                                then:
+                                  - homeassistant.action:
+                                      action: media_player.media_next_track
+                                      data:
+                                        entity_id: media_player.${external_media_player}
+                    - button:
+                        <<: *media_control_button
+                        id: btn_ext_media_repeat
+                        grid_cell_column_pos: 4
+                        grid_cell_row_pos: 1
+                        widgets:
+                          - label:
+                              id: ico_ext_media_repeat
+                              styles: media_text_style
+                              text: "\U000F0456"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_repeat), LV_STATE_DISABLED);
+                                then:
+                                  - homeassistant.action:
+                                      action: media_player.repeat_set
+                                      data:
+                                        entity_id: media_player.${external_media_player}
+                                        repeat: !lambda |-
+                                          const auto &value = id(ha_external_repeat).state;
+                                          return std::string(value == "off" ? "all" : value == "all" ? "one" : "off");
+                    - button:
+                        <<: *media_control_button
+                        id: btn_ext_media_mute
                         grid_cell_column_pos: 0
                         grid_cell_row_pos: 2
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
+                        widgets:
+                          - label:
+                              id: lbl_ext_media_mute
+                              styles: media_text_style
+                              text: "\U000F057E"
+                              text_font: ${media_control_font}
+                              align: CENTER
                         on_long_press:
                           then:
-                            - homeassistant.action:
-                                action: media_player.volume_down
-                                data:
-                                  entity_id: media_player.${external_media_player}
-                    - label:
-                        id: lbl_ext_media_mute
-                        text: "\U000F057E"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: lime
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_mute), LV_STATE_DISABLED);
+                                then:
+                                  - switch.toggle: ext_media_mute
+                    - button:
+                        <<: *media_control_button
+                        id: btn_ext_media_down
                         grid_cell_column_pos: 1
                         grid_cell_row_pos: 2
-                        grid_cell_x_align: STRETCH
-                        grid_cell_y_align: STRETCH
+                        widgets:
+                          - label:
+                              id: ico_ext_media_4
+                              styles: media_text_style
+                              text: "\U000F075E"
+                              text_font: ${media_control_font}
+                              align: CENTER
                         on_long_press:
                           then:
-                            - switch.toggle: ext_media_mute
-                    - label:
-                        id: ico_ext_media_6
-                        text: "\U000F075D"
-                        text_font: icon_font_55
-                        align: CENTER
-                        text_align: CENTER
-                        text_color: blue
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_down), LV_STATE_DISABLED);
+                                then:
+                                  - homeassistant.action:
+                                      action: media_player.volume_down
+                                      data:
+                                        entity_id: media_player.${external_media_player}
+                    - button:
+                        <<: *media_control_button
+                        id: btn_ext_media_up
+                        grid_cell_column_pos: 4
+                        grid_cell_row_pos: 2
+                        widgets:
+                          - label:
+                              id: ico_ext_media_6
+                              styles: media_text_style
+                              text: "\U000F075D"
+                              text_font: ${media_control_font}
+                              align: CENTER
+                        on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_up), LV_STATE_DISABLED);
+                                then:
+                                  - homeassistant.action:
+                                      action: media_player.volume_up
+                                      data:
+                                        entity_id: media_player.${external_media_player}
+                    - obj:
                         grid_cell_column_pos: 2
+                        grid_cell_column_span: 2
                         grid_cell_row_pos: 2
                         grid_cell_x_align: STRETCH
                         grid_cell_y_align: STRETCH
-                        on_long_press:
-                          then:
-                            - homeassistant.action:
-                                action: media_player.volume_up
-                                data:
-                                  entity_id: media_player.${external_media_player}
+                        pad_all: 0
+                        bg_opa: TRANSP
+                        border_width: 0
+                        scrollable: false
+                        widgets:
+                          - label:
+                              id: lbl_ext_media_volume
+                              text: "--%"
+                              styles: media_text_style
+                              text_font: ${media_volume_font}
+                              align: TOP_MID
+                          - bar:
+                              id: bar_ext_volume
+                              align: BOTTOM_MID
+                              width: 100%
+                              height: ${media_bar_height}
+                              styles: media_progress_style
+                              min_value: 0
+                              max_value: 100
+                              value: 0
+                              indicator:
+                                bg_color: 0x32B5F6
+              - label:
+                  id: lbl_media_playing
+                  hidden: false
+                  align: CENTER
+                  y: ${media_title_y - page_content_height / 2 + sendspin_title_height / 2}
+                  height: ${sendspin_title_height}
+                  width: 70%
+                  text_align: CENTER
+                  text_font: ${media_title_font}
+                  styles: media_text_style
+                  long_mode: DOT
+                  text: "Nothing Playing"
               - label:
                   id: lbl_ext_media_playing
                   hidden: true
                   align: CENTER
+                  y: ${media_title_y - page_content_height / 2 + sendspin_title_height / 2}
+                  height: ${sendspin_title_height}
+                  width: 70%
                   text_align: CENTER
-                  text_font: labelfont_large
+                  text_font: ${media_title_font}
+                  styles: media_text_style
+                  long_mode: DOT
                   text: "Nothing Playing"
-                  styles: label_text_color_blue
-                  y: -45
-              - button:
-                  id: but_media_switcher
-                  styles: button_style
-                  hidden: ${media_page_hide_switcher}
-                  align: TOP_RIGHT
-                  x: -15
-                  y: 40
-                  bg_grad_dir: VER
-                  pressed:
-                    styles: button_pressed_style
+              # Keep the switcher inset from the content edges, above the player controls.
+              - obj:
+                  id: obj_media_switcher
+                  align: CENTER
+                  width: 100%
+                  height: ${page_content_height}
+                  pad_all: 0
+                  border_width: 0
+                  radius: 0
+                  bg_opa: TRANSP
+                  clickable: false
+                  scrollable: false
                   widgets:
-                    - label:
-                        id: lbl_media_switcher
-                        align: CENTER
-                        text: "Int"
-                  on_long_press:
-                    then:
-                      - if:
-                          condition:
-                            lambda: return !id(media_switcher_external);
+                    - button:
+                        id: but_media_switcher
+                        styles: media_button_style
+                        hidden: ${media_page_hide_switcher}
+                        align: TOP_RIGHT
+                        x: -${media_padding}
+                        y: ${media_padding}
+                        width: ${media_switcher_width}
+                        height: ${media_switcher_height}
+                        pad_all: 0
+                        pressed:
+                          styles: [media_button_style, media_button_active_style]
+                        widgets:
+                          - label:
+                              id: lbl_media_switcher
+                              align: CENTER
+                              text: "Int"
+                              text_font: my_font12
+                              styles: media_text_style
+                        on_long_press:
                           then:
-                            - lvgl.widget.hide: obj_media
-                            - lvgl.widget.hide: lbl_media_playing
-                            - lvgl.widget.hide: bar_volume
-                            - lvgl.widget.show: obj_ext_media
-                            - lvgl.widget.show: lbl_ext_media_playing
-                            - lambda: id(media_switcher_external) = true;
-                            - script.execute: refresh_sendspin_now_playing
-                            - lvgl.label.update:
-                                id: lbl_media_switcher
-                                text: "Ext"
-                          else:
-                            - lvgl.widget.show: obj_media
-                            - lvgl.widget.show: lbl_media_playing
-                            - lvgl.widget.show: bar_volume
-                            - lvgl.widget.hide: obj_ext_media
-                            - lvgl.widget.hide: lbl_ext_media_playing
-                            - lambda: id(media_switcher_external) = false;
-                            - script.execute: refresh_sendspin_now_playing
-                            - lvgl.label.update:
-                                id: lbl_media_switcher
-                                text: "Int"
- 
+                            - if:
+                                condition:
+                                  lambda: return !id(media_switcher_external);
+                                then:
+                                  - lvgl.widget.hide: obj_media
+                                  - lvgl.widget.hide: lbl_media_playing
+                                  - lvgl.widget.hide: bar_volume
+                                  - lvgl.widget.show: obj_ext_media
+                                  - lvgl.widget.show: lbl_ext_media_playing
+                                  - lambda: id(media_switcher_external) = true;
+                                  - script.execute: refresh_sendspin_now_playing
+                                  - lvgl.label.update:
+                                      id: lbl_media_switcher
+                                      text: "Ext"
+                                else:
+                                  - lvgl.widget.show: obj_media
+                                  - lvgl.widget.show: lbl_media_playing
+                                  - lvgl.widget.show: bar_volume
+                                  - lvgl.widget.hide: obj_ext_media
+                                  - lvgl.widget.hide: lbl_ext_media_playing
+                                  - lambda: id(media_switcher_external) = false;
+                                  - script.execute: refresh_sendspin_now_playing
+                                  - lvgl.label.update:
+                                      id: lbl_media_switcher
+                                      text: "Int"
+              # Transparent content-only hit target; status/footer remain accessible.
+              - obj:
+                  id: obj_media_wake_overlay
+                  hidden: true
+                  align: CENTER
+                  width: 100%
+                  height: ${page_content_height}
+                  pad_all: 0
+                  border_width: 0
+                  radius: 0
+                  bg_opa: TRANSP
+                  clickable: true
+                  scrollable: false
+                  on_release:
+                    - script.execute: media_show_controls
+
     - id: scenes_page
       skip: ${scenes_page_hide_from_navigation}
       on_swipe_left:
@@ -11784,6 +12905,27 @@ lvgl:
       text_color: 0xFFFFFF
       width: 100%
       height: ${taskbar_height}
+    - id: media_text_style
+      text_color: 0xFFFFFF
+    - id: media_button_style
+      bg_color: 0x000000
+      bg_opa: 35%
+      bg_grad_dir: NONE
+      text_color: 0xFFFFFF
+      radius: 6
+      border_width: 0
+      shadow_width: 0
+      pad_all: 0
+    - id: media_button_active_style
+      bg_opa: 65%
+    - id: media_button_disabled_style
+      opa: 35%
+    - id: media_progress_style
+      bg_color: 0x808080
+      bg_opa: 40%
+      border_width: 0
+      radius: 3
+      pad_all: 0
     - id: page_content
       bg_color: 0x000000
       width: 100%

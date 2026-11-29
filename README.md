@@ -134,20 +134,14 @@ Tap the change temperature buttons to move slightly or long press to change fast
 - This page provides controls for up to 3 covers showing the current position and any movement.
 
 # Media
-**Internal Audio**
 
-![media_green](https://github.com/user-attachments/assets/0634c06b-d91e-40cc-b3f6-841f1e569ac5)
-![media_red](https://github.com/user-attachments/assets/d887ca67-d660-4fc7-b403-6f7a36013427)
-- The page title is configurable.
-- This is the default media view if external output is disabled but an optional toggle can be displayed to allow accessing the external audio view.
-- When SendSpin audio is streamed to this device the internal media page will display and album art and metadata will be shown.
-- The volume controls on the media page control the volume of the S3 box including the Voice Assistant.
 
-**External Audio**
-
-![media_exterrnal](https://github.com/user-attachments/assets/cc9af414-de2a-4832-8bc7-78d8c03b7771)
-- This is the default media view if external output is enabled but an optional toggle can be displayed to allow accessing the internal audio view.
-- If metadata is available from the external player then album art and song details will be displayed.
+- The page title is configurable. The default is blank.
+- The internal and external media pages look identical.
+- Internal media played with Sendspin shows album art and if the external device supports cast then it will too.
+- Once playing starts if not touched the controls will disappear to an art view showing only album art and progress.
+- Touching the screen will bring back the controls.
+- The volume controls on the internal media page control the volume of the device including the Voice Assistant.
 
 # Screens
 ![screens](https://github.com/user-attachments/assets/304c2778-a0d5-4183-9f65-31bf96287a61)
@@ -163,6 +157,13 @@ Tap the change temperature buttons to move slightly or long press to change fast
 - The device background which defaults to black will change color based on alarm status. The colors are configurable.
 
 ![keypad](https://github.com/user-attachments/assets/38949e87-908c-4192-a79f-7000efd451c5)
+
+# Weather
+
+
+- If enabled a 6 day weather forecast page can appear with a right swipe or navigation from home.
+- This can be configured to be available via a home page button.
+- By default this uses the same weather entity as the screensaver but can be configured.
 
 # Screensaver
 ![saver_analog](https://github.com/user-attachments/assets/eaf5b57a-bd56-4a2e-b661-d73f0000fd17)
