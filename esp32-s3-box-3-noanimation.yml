@@ -333,7 +333,7 @@ substitutions:
 
 ################################### DO NOT CHANGE BELOW HERE UNLESS YOU ARE FAMILIAR WITH ESPHOME ###################################
 
-  project_version: "2026.11.29.1"
+  project_version: "2026.11.29.2"
 
 ###### Hardware Specific Configuration ######
 
@@ -374,6 +374,13 @@ substitutions:
   sendspin_text_width: 226
   sendspin_title_height: 22
   sendspin_artist_height: 18
+
+  # External HA now-playing layout matches the internal media view.
+  external_artwork_resize: 320x180
+  external_text_inset: 8
+  external_text_width: 226
+  external_title_height: 22
+  external_artist_height: 18
 
   # These definitions are instantiated only by the optional Sendspin package.
   sendspin_now_playing_images:
@@ -696,6 +703,13 @@ api:
         condition:
           lambda: return client_info.find("Home Assistant") != std::string::npos;
         then:
+          - script.execute: clear_external_now_playing
+          - lambda: |-
+              id(ha_media_status).publish_state("");
+              id(ha_external_media_title).publish_state("");
+              id(ha_external_media_artist).publish_state("");
+              id(ha_external_media_picture).publish_state("");
+          - script.stop: update_external_now_playing
           - script.stop: weather_connected
           - lambda: |-
               id(weather_ha_connected) = false;
@@ -1929,6 +1943,7 @@ script:
 
   - id: refresh_sendspin_now_playing
     then:
+      - script.execute: refresh_external_now_playing
       - script.execute: refresh_sendspin_track_controls
       - if:
           condition:
@@ -1961,6 +1976,138 @@ script:
                   - lvgl.widget.show: lbl_media_playing
                 else:
                   - lvgl.widget.hide: lbl_media_playing
+
+  # HA pushes state/attributes separately; coalesce each burst without polling.
+  - id: update_external_now_playing
+    mode: restart
+    then:
+      - delay: 250ms
+      - if:
+          condition:
+            text_sensor.state:
+              id: ha_media_status
+              state: playing
+          then:
+            - if:
+                condition:
+                  lambda: return id(external_media_title) != id(ha_external_media_title).state;
+                then:
+                  - lambda: id(external_media_title) = id(ha_external_media_title).state;
+                  - lvgl.label.update:
+                      id: lbl_external_title
+                      text: !lambda return id(external_media_title);
+            - if:
+                condition:
+                  lambda: return id(external_media_artist) != id(ha_external_media_artist).state;
+                then:
+                  - lambda: id(external_media_artist) = id(ha_external_media_artist).state;
+                  - lvgl.label.update:
+                      id: lbl_external_artist
+                      text: !lambda return id(external_media_artist);
+            - script.execute:
+                id: request_external_artwork
+                url: !lambda |-
+                  const auto &picture = id(ha_external_media_picture).state;
+                  if (picture.empty() || picture == "unknown" || picture == "unavailable")
+                    return std::string();
+                  if (picture.rfind("http://", 0) == 0 || picture.rfind("https://", 0) == 0)
+                    return picture;
+                  std::string host = "${home_assistant_host}";
+                  while (!host.empty() && host.back() == '/') host.pop_back();
+                  return host + (picture.front() == '/' ? "" : "/") + picture;
+            - script.execute: refresh_external_now_playing
+
+  - id: request_external_artwork
+    parameters:
+      url: string
+    then:
+      - if:
+          condition:
+            lambda: return url != id(external_artwork_url);
+          then:
+            # Detach the LVGL background before freeing/replacing its buffer.
+            - lvgl.widget.hide: obj_external_artwork
+            - lambda: '::lv_obj_set_style_bg_image_src(id(obj_external_artwork), nullptr, LV_PART_MAIN);'
+            - globals.set:
+                id: external_artwork_ready
+                value: 'false'
+            - online_image.release: external_album_art
+            # Remember attempts as well as successes: no retry loop on failure.
+            - lambda: |-
+                id(external_artwork_url) = url;
+                id(external_artwork_source) = id(ha_external_media_picture).state;
+            - if:
+                condition:
+                  lambda: return !url.empty();
+                then:
+                  - online_image.set_url:
+                      id: external_album_art
+                      url: !lambda return url;
+
+  - id: clear_external_now_playing
+    then:
+      - script.stop: update_external_now_playing
+      - lvgl.widget.hide: obj_external_now_playing
+      - lvgl.widget.hide: obj_external_artwork
+      - lambda: '::lv_obj_set_style_bg_image_src(id(obj_external_artwork), nullptr, LV_PART_MAIN);'
+      - online_image.release: external_album_art
+      - globals.set:
+          id: external_artwork_ready
+          value: 'false'
+      - lambda: |-
+          id(external_artwork_url).clear();
+          id(external_artwork_source).clear();
+      - if:
+          condition:
+            lambda: return !id(external_media_title).empty();
+          then:
+            - lambda: id(external_media_title).clear();
+            - lvgl.label.update:
+                id: lbl_external_title
+                text: ""
+      - if:
+          condition:
+            lambda: return !id(external_media_artist).empty();
+          then:
+            - lambda: id(external_media_artist).clear();
+            - lvgl.label.update:
+                id: lbl_external_artist
+                text: ""
+      - script.execute: refresh_external_now_playing
+
+  - id: refresh_external_now_playing
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(media_switcher_external) && id(ha_media_status).state == "playing" &&
+                     (id(external_artwork_ready) || !id(external_media_title).empty() ||
+                      !id(external_media_artist).empty());
+          then:
+            - lvgl.widget.show: obj_external_now_playing
+            - if:
+                condition:
+                  lambda: return id(external_artwork_ready);
+                then:
+                  - lvgl.widget.show: obj_external_artwork
+                else:
+                  - lvgl.widget.hide: obj_external_artwork
+            - if:
+                condition:
+                  lambda: return !id(external_media_title).empty() || !id(external_media_artist).empty();
+                then:
+                  - lvgl.widget.hide: lbl_ext_media_playing
+                else:
+                  - lvgl.widget.show: lbl_ext_media_playing
+          else:
+            - lvgl.widget.hide: obj_external_now_playing
+            - if:
+                condition:
+                  lambda: return id(media_switcher_external);
+                then:
+                  - lvgl.widget.show: lbl_ext_media_playing
+                else:
+                  - lvgl.widget.hide: lbl_ext_media_playing
 
   - id: configure_climate_ac_presets
     then:
@@ -4329,6 +4476,28 @@ number:
 
 globals:
 
+  # External media presentation caches; never restored across boots.
+  - id: external_media_title
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: external_media_artist
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: external_artwork_url
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: external_artwork_source
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: external_artwork_ready
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
   # Weather caches use the source unit; conversion happens only when rendering.
   - id: weather_ha_connected
     type: bool
@@ -4506,6 +4675,34 @@ http_request:
   watchdog_timeout: 60s
 
 image:
+  # Event-driven HA artwork; independent of the optional Sendspin package.
+  - platform: online_image
+    id: external_album_art
+    url: ${home_assistant_host}/
+    format: AUTO
+    resize: ${external_artwork_resize}
+    type: RGB565
+    byte_order: ${image_byte_order}
+    update_interval: never
+    on_download_finished:
+      - if:
+          condition:
+            lambda: |-
+              return id(ha_media_status).state == "playing" &&
+                     id(external_artwork_source) == id(ha_external_media_picture).state;
+          then:
+            - lvgl.widget.update:
+                id: obj_external_artwork
+                bg_image_src: external_album_art
+            - globals.set:
+                id: external_artwork_ready
+                value: 'true'
+            - script.execute: refresh_external_now_playing
+    on_error:
+      - globals.set:
+          id: external_artwork_ready
+          value: 'false'
+      - script.execute: refresh_external_now_playing
   - platform: online_image
     url: ${loading_illustration_file}
     format: png
@@ -5184,12 +5381,56 @@ text_sensor:
     id: ha_media_status
     on_value:
       then:
-       - lvgl.label.update:
-           id: lbl_ext_media_playing
-           text: !lambda |-
-             char buf[20];
-             sprintf(buf, "%s", id(ha_media_status).state.c_str());
-             return buf;
+        - lvgl.label.update:
+            id: lbl_ext_media_playing
+            text: !lambda return x;
+        - if:
+            condition:
+              text_sensor.state:
+                id: ha_media_status
+                state: playing
+            then:
+              - script.execute: update_external_now_playing
+            else:
+              - script.execute: clear_external_now_playing
+
+  - platform: homeassistant
+    entity_id: media_player.${external_media_player}
+    id: ha_external_media_title
+    attribute: media_title
+    internal: true
+    on_value:
+      - script.execute: update_external_now_playing
+
+  - platform: homeassistant
+    entity_id: media_player.${external_media_player}
+    id: ha_external_media_artist
+    attribute: media_artist
+    internal: true
+    on_value:
+      - script.execute: update_external_now_playing
+
+  - platform: homeassistant
+    entity_id: media_player.${external_media_player}
+    id: ha_external_media_picture
+    attribute: entity_picture
+    internal: true
+    on_value:
+      # Invalidate immediately, before the debounce, so old downloads cannot win.
+      - if:
+          condition:
+            lambda: return x != id(external_artwork_source);
+          then:
+            - lvgl.widget.hide: obj_external_artwork
+            - lambda: '::lv_obj_set_style_bg_image_src(id(obj_external_artwork), nullptr, LV_PART_MAIN);'
+            - globals.set:
+                id: external_artwork_ready
+                value: 'false'
+            - online_image.release: external_album_art
+            - lambda: |-
+                id(external_artwork_url).clear();
+                id(external_artwork_source) = x;
+      - script.execute: update_external_now_playing
 
   - platform: homeassistant
     entity_id: media_player.${external_media_player}
@@ -7651,6 +7892,59 @@ lvgl:
                         y: ${sendspin_text_inset + sendspin_title_height}
                         width: ${sendspin_text_width}
                         height: ${sendspin_artist_height}
+                        text: ""
+                        text_align: LEFT
+                        text_font: my_font16
+                        text_color: 0xDDDDDD
+                        long_mode: DOT
+
+              # Declared before controls so artwork/text stay behind them.
+              - obj:
+                  id: obj_external_now_playing
+                  hidden: true
+                  clickable: false
+                  scrollable: false
+                  align: CENTER
+                  width: 100%
+                  height: ${page_content_height}
+                  pad_all: 0
+                  border_width: 0
+                  radius: 0
+                  bg_opa: TRANSP
+                  widgets:
+                    - obj:
+                        id: obj_external_artwork
+                        hidden: true
+                        clickable: false
+                        scrollable: false
+                        width: 100%
+                        height: 100%
+                        pad_all: 0
+                        border_width: 0
+                        radius: 0
+                        bg_opa: TRANSP
+                        bg_image_opa: 45%
+                    - label:
+                        id: lbl_external_title
+                        clickable: false
+                        align: TOP_LEFT
+                        x: ${external_text_inset}
+                        y: ${external_text_inset}
+                        width: ${external_text_width}
+                        height: ${external_title_height}
+                        text: ""
+                        text_align: LEFT
+                        text_font: labelfont_large
+                        text_color: 0xFFFFFF
+                        long_mode: DOT
+                    - label:
+                        id: lbl_external_artist
+                        clickable: false
+                        align: TOP_LEFT
+                        x: ${external_text_inset}
+                        y: ${external_text_inset + external_title_height}
+                        width: ${external_text_width}
+                        height: ${external_artist_height}
                         text: ""
                         text_align: LEFT
                         text_font: my_font16
