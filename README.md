@@ -135,6 +135,8 @@ Tap the change temperature buttons to move slightly or long press to change fast
 
 # Media
 
+<img width="400" height="360" alt="20261130_000831" src="https://github.com/user-attachments/assets/591d0305-ae61-48f4-92ae-1866be20db29" />
+<img width="400" height="365" alt="20261130_000825" src="https://github.com/user-attachments/assets/6310b468-f55e-412a-a41d-4faf0ec2a810" />
 
 - The page title is configurable. The default is blank.
 - The internal and external media pages look identical.
@@ -160,6 +162,7 @@ Tap the change temperature buttons to move slightly or long press to change fast
 
 # Weather
 
+<img width="400" height="374" alt="20261130_000746" src="https://github.com/user-attachments/assets/185acc19-f0d6-4dd0-8344-36dda4d2eedd" />
 
 - If enabled a 6 day weather forecast page can appear with a right swipe or navigation from home.
 - This can be configured to be available via a home page button.
