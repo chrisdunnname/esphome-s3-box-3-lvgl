@@ -98,7 +98,7 @@ Hiding the page from navigation removes it from the navigation arrows and swipin
   home_page_title: "Home"
   home_page_hide_from_navigation: false
   home1_icon: "\U000F050F"
-  home1_color: lightblue
+  home1_color: 0x0077B6
   home1_page: climate_page
   home1_hidden: false
   home2_icon: "\U000F06E8"
@@ -114,7 +114,7 @@ Hiding the page from navigation removes it from the navigation arrows and swipin
   home4_page: media_page
   home4_hidden: false
   home5_icon: "\U000F0FCE"
-  home5_color: aqua
+  home5_color: 0x009E91
   home5_page: scenes_page
   home5_hidden: false
   home6_icon: "\U000F033E"

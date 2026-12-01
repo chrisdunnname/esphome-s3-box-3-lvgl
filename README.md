@@ -44,20 +44,24 @@ The minimum supported ESPHome version is 2026.11.0.
 Last tested on Home Assistant 2026.11 and ESPHome Version 2026.11.
 
 # Loading
-![loading](https://github.com/user-attachments/assets/55e0a1b8-8873-42a3-864f-297fa6826b6e)
+![boot_screen-dark](screenshots/boot_screen-dark.png)
 
 # Home
 **Default UI Mode**
 
-![home_default](https://github.com/user-attachments/assets/54e5eae1-fa0b-4545-9eec-5a903b5f264f)
+![home_page-default](screenshots/home_page-default.png)
 
 **Dark UI Mode**
 
-![home_hal](https://github.com/user-attachments/assets/21a0d09a-dbd0-4998-8ca4-be346b89780c)
+![home_page-dark](screenshots/home_page-dark.png)
 
 **Grey UI Mode**
 
-![home_home](https://github.com/user-attachments/assets/6fffa773-5d6b-4262-989d-89adf5a64335)
+![home_page-grey](screenshots/home_page-grey.png)
+
+**Light UI Mode**
+
+![home_page-light](screenshots/home_page-light.png)
 
 **Home Page Functions**
 
@@ -76,29 +80,30 @@ Last tested on Home Assistant 2026.11 and ESPHome Version 2026.11.
 - The bottom left button on the device will reboot the device. 
 
 # Voice Assistant
-![voice](https://github.com/user-attachments/assets/8c36d316-00ce-40dd-b0ed-fcafdacbfcda)
-- Standard experience in Default VA Mode
+**Voice Assistant in Default VA Mode**
 
-**Voice Timer Started**
+![replying_page-va-default-dark](screenshots/replying_page-va-default-dark.png)
 
-![voice_timer](https://github.com/user-attachments/assets/51b9e7ec-b701-449e-9680-143d9a2e822d)
-- Standard experience in Default VA Mode
+**Voice Assistant in HAL VA Mode (animated)**
 
-**Voice Assistant in HAL VA Mode**
+![replying_page-va-hal-dark](screenshots/replying_page-va-hal-dark.png)
 
-https://github.com/user-attachments/assets/6a4cc3aa-5d56-4a20-91e0-ba3e1859db3c
+**Voice Assistant in Home VA Mode (animated)**
+
+![replying_page-va-home-dark](screenshots/replying_page-va-home-dark.png)
 
 **Timer Time Remaining**
 
-![timer_remaining](https://github.com/user-attachments/assets/347f669a-3fff-4e83-b83f-a98d6d2b5891)
+![time_remaining_page-dark](screenshots/time_remaining_page-dark.png)
 
 **Timer or Alarm Finished**
 
-![timer_finished](https://github.com/user-attachments/assets/35af66c8-e5af-488e-867e-1dd06876b234)
+![timer_finished_page-dark](screenshots/timer_finished_page-dark.png)
+![timer_finished_page-alarm-dark](screenshots/timer_finished_page-alarm-dark.png)
 - Snooze button only shows for Alarm (snooze duration can be set in Home Assistant - default 5 minutes)
 
 # Alarm Clock
-![alarmclock](https://github.com/user-attachments/assets/13ae3d0a-0148-443d-95fc-102776ebabb8)
+![alarmclock_page-dark](screenshots/alarmclock_page-dark.png)
 - Access this page by clicking on the toolbar clock. Allows enabling alarm and setting a time.
 - Up to 2 alarms can be set and a button will show which alarm is being viewed and allow switching between the two.
 - Presence snooze will trigger the ringing alarm clock to snooze only once when motion is detected. 
@@ -107,37 +112,38 @@ https://github.com/user-attachments/assets/6a4cc3aa-5d56-4a20-91e0-ba3e1859db3c
 
 # Climate
 
-![climate](https://github.com/user-attachments/assets/688cad8e-7944-4033-bfe1-401e1b1d1427)
+![climate_page-dark](screenshots/climate_page-dark.png)
 - The page title is configurable.
 - The first item on this page can be configured to show either a temperature sensor or provide the temperature and a button to access the air conditioner.
 
 **Air Conditioner**
 
-![climate_ac](https://github.com/user-attachments/assets/e9c9fafe-a0a3-4cb6-83e3-66cfaee51f63)
+![climate_ac_page-dark](screenshots/climate_ac_page-dark.png)
 Tap the change temperature buttons to move slightly or long press to change faster.
 
 # Lights
 
-![lights](https://github.com/user-attachments/assets/d69453d7-d109-435d-addb-da4dd86d2fae)
+![lights_page-dark](screenshots/lights_page-dark.png)
 - The page title is configurable.
 - The lights page provides buttons to toggle six configurable lights which can be any entity that supports a toggle function including switch, light, media_player, climate, fan, humidifier, cover, script or siren.
 
 # Controls
 
-![controls](https://github.com/user-attachments/assets/9b612a6d-4c20-4df4-babb-dce395eaa85f)
+![controls_page-dark](screenshots/controls_page-dark.png)
 - The icon of this home page button and the page title are configurable.
 - The controls page provides buttons to toggle configurable controls which can be any entity that supports a toggle function including switch, light, media_player, climate, fan, humidifier, cover, script or siren. Icons can be configured for on and off states and must exist in the icon glyphs (default is switch icon).
 - The second row of controls buttons include an additional substitution to allow more complex implementations where the sensor for the state is a different entity to the one for the switch. If both the action and state entity are the same for a button these operate the same as the other controls. These three controls are configured with icons to show a garage door, dishwasher and a vacuum cleaner.
 
 # Covers
+
+![cover_page-dark](screenshots/cover_page-dark.png)
 - This page is not shown by default but can be configured to show in the home page to replace another icon. 
 - This page provides controls for up to 3 covers showing the current position and any movement.
 
 # Media
 
-<img width="400" height="360" alt="20261130_000831" src="https://github.com/user-attachments/assets/591d0305-ae61-48f4-92ae-1866be20db29" />
-<img width="400" height="365" alt="20261130_000825" src="https://github.com/user-attachments/assets/6310b468-f55e-412a-a41d-4faf0ec2a810" />
-
+![media_page-dark](screenshots/media_page-dark.png)
+![media_page-artview-dark](screenshots/media_page-artview-dark.png)
 - The page title is configurable. The default is blank.
 - The internal and external media pages look identical.
 - Internal media played with Sendspin shows album art and if the external device supports cast then it will too.
@@ -146,31 +152,31 @@ Tap the change temperature buttons to move slightly or long press to change fast
 - The volume controls on the internal media page control the volume of the device including the Voice Assistant.
 
 # Screens
-![screens](https://github.com/user-attachments/assets/304c2778-a0d5-4183-9f65-31bf96287a61)
+![scenes_page-dark](screenshots/scenes_page-dark.png)
 - The icon of this home page button and the page title are configurable.
 - This page provides buttons to toggle six configurable items which can be any entity that supports turn_on, turn_off functions including switch, light, media_player, climate, fan, humidifier, cover, script or siren. Icons for the On and Off state can be configured for each entity and must exist in the icon glyphs (default is screen on/off icons).
 
 # Security
-![s3_security_new](https://github.com/user-attachments/assets/2208367a-a3d0-42c5-906f-5b87edaea400)
+![security_page-dark](screenshots/security_page-dark.png)
 - The page title and code page title are configurable.
 - The security page provides buttons to toggle three security items. These will work for locks or any other entity that supports a toggle function including switch, light, media_player, climate, fan, humidifier, cover, script or siren. Icons for the On and Off state can be configured for each entity and must exist in the icon glyphs (default is padlock lock/unlock icons).
 - Icons on this page are red for off and green for on to indicate security status.
 - Keypad - Pin code is required for alarm deactivation or changing modes, but not activation.
 - The device background which defaults to black will change color based on alarm status. The colors are configurable.
 
-![keypad](https://github.com/user-attachments/assets/38949e87-908c-4192-a79f-7000efd451c5)
+![alarm_keypad_page-dark](screenshots/alarm_keypad_page-dark.png)
 
 # Weather
 
-<img width="400" height="374" alt="20261130_000746" src="https://github.com/user-attachments/assets/185acc19-f0d6-4dd0-8344-36dda4d2eedd" />
+![weather_page-dark](screenshots/weather_page-dark.png)
 
 - If enabled a 6 day weather forecast page can appear with a right swipe or navigation from home.
 - This can be configured to be available via a home page button.
 - By default this uses the same weather entity as the screensaver but can be configured.
 
 # Screensaver
-![saver_analog](https://github.com/user-attachments/assets/eaf5b57a-bd56-4a2e-b661-d73f0000fd17)
-![s3_digital_screensaver](https://github.com/user-attachments/assets/d70aab79-27c3-42ab-b382-856521651d64)
+![saver_page-analog-dark](screenshots/saver_page-analog-dark.png)
+![saver_page-dark](screenshots/saver_page-dark.png)
 
 - The page title is configurable.
 - The top centre will show the upcoming alarm clock time if active but can be disabled.
@@ -179,11 +185,11 @@ Tap the change temperature buttons to move slightly or long press to change fast
 - The lower left and right corners include can be configured via substitutions to show any sensor value and any unit of measure. For example these could be air quality indicators. These only show if available. 
 
 # Settings
-![settings](https://github.com/user-attachments/assets/9f51c38d-4a3f-450a-9771-42b6d3ad4c6e)
+![settings_page-dark](screenshots/settings_page-dark.png)
 
 **Voice Settings**
 
-![voice_settings](https://github.com/user-attachments/assets/00cc9687-eafa-4b36-a2cc-2d3736bf3ed7)
+![voice_set_page-dark](screenshots/voice_set_page-dark.png)
 - WakeWord Location can be changed from On Device to Home Assistant
 - VA Mode changes the animated voice assistant
 - Mute Responses will mute any response
@@ -192,7 +198,7 @@ Tap the change temperature buttons to move slightly or long press to change fast
 
 **Screensaver Settings**
 
-![screensaver_settings](https://github.com/user-attachments/assets/e927612b-085f-46b5-8485-295f39fc37e4)
+![ss_set_page-dark](screenshots/ss_set_page-dark.png)
 - Screensaver turns on screensaver after the specified delay
 - Settings opens next page to adjust timeouts
 - Wake on Presence wakes the device when motion is detected
@@ -200,18 +206,18 @@ Tap the change temperature buttons to move slightly or long press to change fast
 
 **Screensaver Timeout Settings**
 
-![screensaver_timeout_settings](https://github.com/user-attachments/assets/c67831bf-be22-426d-b75a-d9858188700b)
+![timeout_settings_page-dark](screenshots/timeout_settings_page-dark.png)
 - Delay Secs is the time until the screensaver starts
 - Screen Off Delay is the time until the screen turns off.
 - The brightness slider allows setting the screensaver brightness.
 
 **Info**
 
-![settings_info](https://github.com/user-attachments/assets/39b2682f-fff6-46a9-a8d3-f61043336ae7)
+![info_page-dark](screenshots/info_page-dark.png)
 
 **Device Settings**
 
-![device_settings](https://github.com/user-attachments/assets/b24b582c-0db6-4d58-98a6-bfa76cfa2d22)
+![device_set_page-dark](screenshots/device_set_page-dark.png)
 - External Audio outputs audio to the external audio player configured in the substitions section.
 - Notify sound triggers a sound when a text notification is sent to the device. This is different to the wake sound.
 - Stop Ring on Presence will stop any ringing timer or alarm clock when motion is detected. If used with Presence snooze then after snooze complete on next ring motion will stop alarm clock.
@@ -220,17 +226,17 @@ Tap the change temperature buttons to move slightly or long press to change fast
 
 **UI Settings**
 
-![uisettings](https://github.com/user-attachments/assets/dfa35db8-f2c6-49d7-8f5f-d13f26713a55)
+![ui_set_page-dark](screenshots/ui_set_page-dark.png)
 - Time Format provides 12 or 24 HR time shown in all places
 - ScreenSaver Clock allows Analog or Digital clock to be shown
 - Temperature Unit updates all displayed temperatures to be Celsius or Fahrenheit
 - UI Mode provides the ability to choose the theme.
 
 # Wifi
-![wifi](https://github.com/user-attachments/assets/b3d620e6-5143-4904-b3ef-78cab5da5b4a)
+![wifi_page-dark](screenshots/wifi_page-dark.png)
 
 # OTA Updates
-![OTA](https://github.com/user-attachments/assets/7d1bd6bc-216c-4bd0-b760-70dc7f569a53)
+![ota_page-dark](screenshots/ota_page-dark.png)
 
 # Getting Started
 

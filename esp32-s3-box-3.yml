@@ -23,7 +23,7 @@ substitutions:
   home_page_title: "Home"
   home_page_hide_from_navigation: false
   home1_icon: "\U000F050F"
-  home1_color: lightblue
+  home1_color: 0x0077B6
   home1_page: climate_page
   home1_hidden: false
   home2_icon: "\U000F06E8"
@@ -39,7 +39,7 @@ substitutions:
   home4_page: media_page
   home4_hidden: false
   home5_icon: "\U000F0FCE"
-  home5_color: aqua
+  home5_color: 0x009E91
   home5_page: scenes_page
   home5_hidden: false
   home6_icon: "\U000F033E"
@@ -333,7 +333,7 @@ substitutions:
 
 ################################### DO NOT CHANGE BELOW HERE UNLESS YOU ARE FAMILIAR WITH ESPHOME ###################################
 
-  project_version: "2026.11.30"
+  project_version: "2026.12.01"
 
   media_http_buffer_size: "250000"
   speaker_buffer_duration: 500ms
@@ -3832,25 +3832,34 @@ script:
                       text_color: 0xFFFFFF
                   - lvgl.style.update:
                       id: button_style
-                      bg_color: 0x000000
+                      bg_color: 0x005782
                       text_color: 0xFFFFFF
                       bg_grad_color: 0x005782
                   - lvgl.style.update:
                       id: media_button_style
                       bg_color: 0x005782
                   - lvgl.style.update:
-                      id: button_standard_style
-                      text_color: 0xFFFFFF
-                      bg_color: 0x2F8CD8
+                      id: button_pressed_style
+                      bg_color: 0x005782
                       bg_grad_color: 0x005782
                   - lvgl.style.update:
-                      id: button_pressed_style
-                      bg_color: 0x666666
-                      bg_grad_color: 0x00334d
-                  - lvgl.style.update:
                       id: button_checked_style
-                      bg_color: 0x000000
-                      bg_grad_color: 0x002233
+                      bg_color: 0x005782
+                      bg_grad_color: 0x005782
+                  # Keep keypad styling separate from the navigation button matrix.
+                      bg_opa: 65%
+                  - lvgl.buttonmatrix.update:
+                      id: lvgl_keypad
+                      items:
+                        bg_color: 0x005782
+                        bg_grad_color: 0x005782
+                        pressed:
+                          bg_color: 0x005782
+                          bg_grad_color: 0x005782
+                        checked:
+                          bg_color: 0x005782
+                          bg_grad_color: 0x005782
+                          bg_opa: 65%
                   - lvgl.style.update:
                       id: spinbox_button_label_style
                       text_color: 0xFFFFFF
@@ -3902,18 +3911,26 @@ script:
                       id: media_button_style
                       bg_color: 0x000000
                   - lvgl.style.update:
-                      id: button_standard_style
-                      text_color: 0xFFFFFF
-                      bg_color: 0xcc0000
-                      bg_grad_color: 0x800000
-                  - lvgl.style.update:
                       id: button_pressed_style
-                      bg_color: 0x666666
-                      bg_grad_color: 0x4d0000
+                      bg_color: 0x000000
+                      bg_grad_color: 0x000000
                   - lvgl.style.update:
                       id: button_checked_style
                       bg_color: 0x000000
-                      bg_grad_color: 0x4d0000
+                      bg_grad_color: 0x000000
+                      bg_opa: 65%
+                  - lvgl.buttonmatrix.update:
+                      id: lvgl_keypad
+                      items:
+                        bg_color: 0x000000
+                        bg_grad_color: 0x000000
+                        pressed:
+                          bg_color: 0x000000
+                          bg_grad_color: 0x000000
+                        checked:
+                          bg_color: 0x000000
+                          bg_grad_color: 0x000000
+                          bg_opa: 65%
                   - lvgl.style.update:
                       id: spinbox_button_label_style
                       text_color: 0xFFFFFF
@@ -3958,25 +3975,33 @@ script:
                       text_color: 0xFFFFFF
                   - lvgl.style.update:
                       id: button_style
-                      bg_color: 0x000000
+                      bg_color: 0x404040
                       text_color: 0xFFFFFF
                       bg_grad_color: 0x404040
                   - lvgl.style.update:
                       id: media_button_style
                       bg_color: 0x404040
                   - lvgl.style.update:
-                      id: button_standard_style
-                      text_color: 0xFFFFFF
-                      bg_color: 0x216dab
+                      id: button_pressed_style
+                      bg_color: 0x404040
                       bg_grad_color: 0x404040
                   - lvgl.style.update:
-                      id: button_pressed_style
-                      bg_color: 0x666666
-                      bg_grad_color: 0x00334d
-                  - lvgl.style.update:
                       id: button_checked_style
-                      bg_color: 0x000000
-                      bg_grad_color: 0x002233
+                      bg_color: 0x404040
+                      bg_grad_color: 0x404040
+                      bg_opa: 65%
+                  - lvgl.buttonmatrix.update:
+                      id: lvgl_keypad
+                      items:
+                        bg_color: 0x404040
+                        bg_grad_color: 0x404040
+                        pressed:
+                          bg_color: 0x404040
+                          bg_grad_color: 0x404040
+                        checked:
+                          bg_color: 0x404040
+                          bg_grad_color: 0x404040
+                          bg_opa: 65%
                   - lvgl.style.update:
                       id: spinbox_button_label_style
                       text_color: 0xFFFFFF
@@ -4028,18 +4053,26 @@ script:
                       id: media_button_style
                       bg_color: 0xFFFFFF
                   - lvgl.style.update:
-                      id: button_standard_style
-                      text_color: 0x000000
-                      bg_color: 0xFFFFFF
-                      bg_grad_color: 0xFFFFFF
-                  - lvgl.style.update:
                       id: button_pressed_style
-                      bg_color: 0x666666
-                      bg_grad_color: 0xfff305
+                      bg_color: 0xF8F8F8
+                      bg_grad_color: 0xF8F8F8
                   - lvgl.style.update:
                       id: button_checked_style
-                      bg_color: 0xFFFFFF
-                      bg_grad_color: 0xFFFFFF
+                      bg_color: 0xF0F0F0
+                      bg_grad_color: 0xF0F0F0
+                      bg_opa: 65%
+                  - lvgl.buttonmatrix.update:
+                      id: lvgl_keypad
+                      items:
+                        bg_color: 0xFFFFFF
+                        bg_grad_color: 0xFFFFFF
+                        pressed:
+                          bg_color: 0xF8F8F8
+                          bg_grad_color: 0xF8F8F8
+                        checked:
+                          bg_color: 0xF0F0F0
+                          bg_grad_color: 0xF0F0F0
+                          bg_opa: 65%
                   - lvgl.style.update:
                       id: spinbox_button_label_style
                       text_color: 0x000000
@@ -4049,6 +4082,16 @@ script:
                         bg_color: 0xFFFFFF
                         bg_grad_color: 0xFFFFFF
                         text_color: 0x000000
+            - lvgl.buttonmatrix.update:
+                id: lvgl_keypad
+                items:
+                  bg_grad_dir: NONE
+                  bg_opa: 35%
+                  border_width: 0
+                  shadow_width: 0
+                  radius: 6
+                  pressed:
+                    bg_opa: 65%
             - lvgl.style.update:
                 id: media_text_style
                 text_color: !lambda |-
@@ -8769,9 +8812,9 @@ lvgl:
                           grid_cell_x_align: STRETCH
                           grid_cell_y_align: STRETCH
                           checked:
-                            styles: [media_button_style, media_button_active_style]
+                            styles: [media_button_style, button_checked_style, media_text_style]
                           pressed:
-                            styles: [media_button_style, media_button_active_style]
+                            styles: [media_button_style, button_pressed_style, media_text_style]
                           disabled:
                             styles: [media_button_style, media_button_disabled_style]
                         id: btn_media_shuffle
@@ -9349,7 +9392,7 @@ lvgl:
                         height: ${media_switcher_height}
                         pad_all: 0
                         pressed:
-                          styles: [media_button_style, media_button_active_style]
+                          styles: [media_button_style, button_pressed_style, media_text_style]
                         widgets:
                           - label:
                               id: lbl_media_switcher
@@ -11080,12 +11123,12 @@ lvgl:
                             - script.execute: stopalarmtimer
                     - button:
                         id: but_snooze
-                        styles: button_standard_style
+                        styles: button_style
                         hidden: true
-                        bg_grad_dir: VER
                         pressed:
-                          bg_color: 0x006699
-                          bg_grad_color: 0x00334d
+                          styles: button_pressed_style
+                        checked:
+                          styles: button_checked_style
                         grid_cell_column_pos: 0
                         grid_cell_row_pos: 2
                         grid_cell_x_align: CENTER
@@ -11520,11 +11563,11 @@ lvgl:
                           switch.toggle: s_saver
                     - button:
                         id: but_ss_set_1
-                        styles: button_standard_style
-                        bg_grad_dir: VER
+                        styles: button_style
                         pressed:
-                          bg_color: 0x006699
-                          bg_grad_color: 0x00334d
+                          styles: button_pressed_style
+                        checked:
+                          styles: button_checked_style
                         grid_cell_column_pos: 1
                         grid_cell_row_pos: 0
                         grid_cell_x_align: CENTER
@@ -12925,8 +12968,6 @@ lvgl:
       border_width: 0
       shadow_width: 0
       pad_all: 0
-    - id: media_button_active_style
-      bg_opa: 65%
     - id: media_button_disabled_style
       opa: 35%
     - id: media_progress_style
@@ -12957,45 +12998,31 @@ lvgl:
     - id: bg_color
       bg_color: 0x000000
     - id: button_style
-      bg_color: 0x000000 #black
-      bg_grad_color: 0x005782 #blue
-      bg_grad_dir: VER
-      bg_opa: COVER
-      border_color: 0x000000
-      border_width: 1
-      text_color: 0xFFFFFF
-      shadow_color: 0xFFFFFF
-      shadow_width: 20
-      shadow_offset_x: 0
-      shadow_offset_y: 0
-      shadow_opa: 50%
-      radius: ${button_radius}
-    - id: button_pressed_style
-      bg_color: 0x666666 #grey
-      bg_grad_color: 0x00334d #dark blue
-      bg_grad_dir: VER
-      shadow_color: 0xFFFFFF
-      shadow_width: 20
-      shadow_offset_x: 0
-      shadow_offset_y: 0
-      shadow_opa: 50%
-      radius: ${button_radius}
-    - id: button_checked_style
-      bg_color: 0x000000 #black
-      bg_grad_color: 0x002233 #darker blue
-      bg_grad_dir: VER
-      text_color: yellow
-      shadow_color: 0xFFFFFF
-      shadow_width: 20
-      shadow_offset_x: 0
-      shadow_offset_y: 0
-      shadow_opa: 50%
-      radius: ${button_radius}
-    - id: button_standard_style
-      bg_color: 0x2F8CD8
-      text_color: 0xFFFFFF
+      bg_color: 0x005782
       bg_grad_color: 0x005782
+      bg_grad_dir: NONE
+      bg_opa: 35%
+      border_width: 0
+      text_color: 0xFFFFFF
       shadow_width: 0
+      radius: 6
+    - id: button_pressed_style
+      bg_color: 0x005782
+      bg_grad_color: 0x005782
+      bg_grad_dir: NONE
+      bg_opa: 65%
+      border_width: 0
+      shadow_width: 0
+      radius: 6
+    - id: button_checked_style
+      bg_color: 0x005782
+      bg_grad_color: 0x005782
+      bg_grad_dir: NONE
+      bg_opa: 65%
+      text_color: yellow
+      border_width: 0
+      shadow_width: 0
+      radius: 6
     - id: dropdown_style
       text_font: montserrat_16
     - id: spinbox_style
