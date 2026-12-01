@@ -180,7 +180,6 @@ substitutions:
   security3_icon_off: "\U000F033F" #icon from icon_glyphs
   security3_icon_on: "\U000F033E" #icon from icon_glyphs
 
-
   weather_page_title: "Weather"
   weather_page_hide_from_navigation: true
   weather_entity: ${screensaver_weather_entity} # Override independently of the screensaver.
@@ -3837,6 +3836,9 @@ script:
                       text_color: 0xFFFFFF
                       bg_grad_color: 0x005782
                   - lvgl.style.update:
+                      id: media_button_style
+                      bg_color: 0x005782
+                  - lvgl.style.update:
                       id: button_standard_style
                       text_color: 0xFFFFFF
                       bg_color: 0x2F8CD8
@@ -3896,6 +3898,9 @@ script:
                       bg_color: 0x000000
                       text_color: 0xFFFFFF
                       bg_grad_color: 0x000000
+                  - lvgl.style.update:
+                      id: media_button_style
+                      bg_color: 0x000000
                   - lvgl.style.update:
                       id: button_standard_style
                       text_color: 0xFFFFFF
@@ -3957,6 +3962,9 @@ script:
                       text_color: 0xFFFFFF
                       bg_grad_color: 0x404040
                   - lvgl.style.update:
+                      id: media_button_style
+                      bg_color: 0x404040
+                  - lvgl.style.update:
                       id: button_standard_style
                       text_color: 0xFFFFFF
                       bg_color: 0x216dab
@@ -4017,6 +4025,9 @@ script:
                       text_color: 0x000000
                       bg_grad_color: 0xFFFFFF
                   - lvgl.style.update:
+                      id: media_button_style
+                      bg_color: 0xFFFFFF
+                  - lvgl.style.update:
                       id: button_standard_style
                       text_color: 0x000000
                       bg_color: 0xFFFFFF
@@ -4046,8 +4057,6 @@ script:
                 id: media_button_style
                 text_color: !lambda |-
                   return lv_color_hex(id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF);
-                bg_color: !lambda |-
-                  return lv_color_hex(id(uimode).current_option() == "Light" ? 0xFFFFFF : 0x000000);
             - lambda: strncpy(id(current_uimode), id(uimode).current_option().c_str(), 50);
             - lvgl.widget.redraw:
 
@@ -13040,12 +13049,26 @@ binary_sensor:
                 - script.execute: stopalarmtimer
           - if:
               condition:
+                and:
+                  - lvgl.page.is_showing: media_page
+                  - not:
+                      or:
+                        - media_player.is_playing: speaker_media_player
+                        - text_sensor.state:
+                            id: ha_media_status
+                            state: playing
+              then:
+                - lvgl.page.show: ${default_page}
+          - if:
+              condition:
                 - media_player.is_playing:
               then:
                 - media_player.stop:
           - if:
               condition:
-                - switch.is_on: output_audio
+                - text_sensor.state:
+                    id: ha_media_status
+                    state: playing
               then:
                 - homeassistant.action:
                     action: media_player.media_stop
@@ -13073,25 +13096,39 @@ binary_sensor:
             - script.execute: stopalarmtimer
       - if:
           condition:
-            - media_player.is_playing:
-          then:
-            - media_player.stop:
-      - if:
-          condition:
-            - switch.is_on: output_audio
-          then:
-            - homeassistant.action:
-                action: media_player.media_stop
-                data:
-                  entity_id: media_player.${external_media_player}
-      - if:
-          condition:
             - lvgl.page.is_showing: ${default_page}
           then:
             - script.execute: saver_enabled
           else:
             - script.execute: turn_on_led
       - script.execute: draw_display
+      - if:
+          condition:
+            and:
+              - lvgl.page.is_showing: media_page
+              - not:
+                  or:
+                    - media_player.is_playing: speaker_media_player
+                    - text_sensor.state:
+                        id: ha_media_status
+                        state: playing
+          then:
+            - lvgl.page.show: ${default_page}
+      - if:
+          condition:
+            - media_player.is_playing:
+          then:
+            - media_player.stop:
+      - if:
+          condition:
+            - text_sensor.state:
+                id: ha_media_status
+                state: playing
+          then:
+            - homeassistant.action:
+                action: media_player.media_stop
+                data:
+                  entity_id: media_player.${external_media_player}
 
 ### LIGHT PAGE BINARY SENSORS ###
   - platform: homeassistant
