@@ -466,7 +466,7 @@ These substitutions specify the sounds to be used for on device or external audi
 ######  Audio Files ######
 # FLAC files for on device sounds
   timerfinished_ondevice: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/sounds/timer_finished.flac
-  wakesound_ondevice: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/sounds/awake.flac
+  wakesound_ondevice: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/sounds/awake_48k.flac
   notify_ondevice: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/sounds/notify.flac
 # Home Assistant path to MP3 files for external audio sounds
   timerfinished_external: /local/sounds/timer_finished.mp3

@@ -278,7 +278,7 @@ substitutions:
 ######  Audio Files ######
 # FLAC files for on device sounds
   timerfinished_ondevice: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/sounds/timer_finished.flac
-  wakesound_ondevice: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/sounds/awake.flac
+  wakesound_ondevice: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/sounds/awake_48k.flac
   notify_ondevice: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/sounds/notify.flac
 # Home Assistant path to MP3 files for external audio sounds
   timerfinished_external: /local/sounds/timer_finished.mp3
@@ -743,6 +743,16 @@ esphome:
       then:
         - delay: 5s
         - lvgl.widget.hide: boot_screen
+        # Restore widgets only after LVGL and the saved numbers are ready.
+        - lvgl.slider.update:
+            id: slider_brightness
+            value: !lambda return id(s_default_brightness).state;
+        - lvgl.slider.update:
+            id: slider_dimbrightness
+            value: !lambda return id(s_saver_brightness).state;
+        - globals.set:
+            id: brightness_controls_ready
+            value: 'true'
         - script.execute: configure_climate_ac_presets
         - script.execute: turn_on_led
         - lambda: id(time_remaining_0).publish_state ("0:00:00");
@@ -901,18 +911,18 @@ light:
     entity_category: config
     output: backlight_output
     restore_mode: ALWAYS_ON
-    gamma_correct: 1.0 # Match the linear brightness previously applied to the output.
+    gamma_correct: 2.8 # Give the existing sliders a useful low-light range.
     default_transition_length: 0s
     on_state:
       - if:
           condition:
-            lambda: return !id(backlight_update) && !id(init_in_progress);
+            lambda: return !id(backlight_update) && id(brightness_controls_ready);
           then:
             - if:
                 condition:
                   lambda: return id(led).remote_values.is_on();
                 then:
-                  # Preserve HA's requested brightness while using the normal wake path.
+                  # Save HA's request for the visible mode without leaving the saver.
                   - globals.set:
                       id: backlight_update
                       value: 'true'
@@ -920,12 +930,32 @@ light:
                       condition:
                         lvgl.page.is_showing: saver_page
                       then:
-                        - script.execute: draw_display
+                        - number.set:
+                            id: s_saver_brightness
+                            value: !lambda |-
+                              float percent = std::round(id(led).remote_values.get_brightness() * 20.0f) * 5.0f;
+                              return std::min(std::max(percent, 20.0f), 100.0f);
                       else:
-                        - script.execute: turn_on_led
+                        - number.set:
+                            id: s_default_brightness
+                            value: !lambda |-
+                              float percent = std::round(id(led).remote_values.get_brightness() * 20.0f) * 5.0f;
+                              return std::min(std::max(percent, 20.0f), 100.0f);
                   - globals.set:
                       id: backlight_update
                       value: 'false'
+                  - if:
+                      condition:
+                        lvgl.page.is_showing: saver_page
+                      then:
+                        - script.stop: pause_display
+                        - lvgl.resume:
+                        - script.execute:
+                            id: apply_backlight_brightness
+                            brightness: !lambda return id(s_saver_brightness).state / 100.0f;
+                        - lvgl.widget.redraw:
+                      else:
+                        - script.execute: turn_on_led
                 else:
                   - script.stop: saver_enabled
                   - script.stop: saver_enabled_manual
@@ -3030,18 +3060,9 @@ script:
             - lvgl.page.show: saver_page
             - script.stop: pause_display
             - lvgl.resume:
-            - globals.set:
-                id: backlight_update
-                value: 'true'
-            - light.turn_on:
-                id: led
-                brightness: !lambda |-
-                  float brightness = id(s_saver_brightness).state / 100.0f;
-                  if (isnan(brightness)) return 1.0f;
-                  return std::min(std::max(brightness, 0.0f), 1.0f);
-            - globals.set:
-                id: backlight_update
-                value: 'false'
+            - script.execute:
+                id: apply_backlight_brightness
+                brightness: !lambda return id(s_saver_brightness).state / 100.0f;
 
       - if:
           condition:
@@ -3341,11 +3362,11 @@ script:
             - lambda: id(voice_request_cancelled) = false;
             - lambda: id(global_is_assisting) = true;
             - script.execute: duck_media
+            - script.execute: play_wake_sound
             - script.execute: update_stop_word
             # Full duplex allows the microphone and chime to run together.
             - voice_assistant.start:
                 wake_word: !lambda return detected_wake_word;
-            - script.execute: play_wake_sound
           else:
             - script.execute: interrupt_voice_assistant
 
@@ -4252,28 +4273,32 @@ script:
             - logger.log: "Touchscreen not failed."
     mode: single
     
+  # One guarded output path; automatic dimming must never change saved settings.
+  - id: apply_backlight_brightness
+    parameters:
+      brightness: float
+    then:
+      - globals.set:
+          id: backlight_update
+          value: 'true'
+      - light.turn_on:
+          id: led
+          brightness: !lambda |-
+            if (isnan(brightness)) return 1.0f;
+            return std::min(std::max(brightness, 0.0f), 1.0f);
+      - globals.set:
+          id: backlight_update
+          value: 'false'
+
   - id: turn_on_led
     mode: restart
     then:
       - script.stop: saver_enabled_manual
       - script.stop: pause_display
       - lvgl.resume:
-      - if:
-          condition:
-            lambda: return !id(backlight_update);
-          then:
-            - globals.set:
-                id: backlight_update
-                value: 'true'
-            - light.turn_on:
-                id: led
-                brightness: !lambda |-
-                  float brightness = id(s_default_brightness).state / 100.0f;
-                  if (isnan(brightness)) return 1.0f;
-                  return std::min(std::max(brightness, 0.0f), 1.0f);
-            - globals.set:
-                id: backlight_update
-                value: 'false'
+      - script.execute:
+          id: apply_backlight_brightness
+          brightness: !lambda return id(s_default_brightness).state / 100.0f;
       - lvgl.widget.redraw:
       - if:
           condition:
@@ -4982,11 +5007,23 @@ number:
     min_value: 20
     max_value: 100
     on_value:
-      - component.update: s_saver_brightness
-      - script.execute: saver_enabled
-      - lvgl.slider.update:
-          id: slider_dimbrightness
-          value: !lambda return x;
+      - if:
+          condition:
+            lambda: return id(brightness_controls_ready);
+          then:
+            - lvgl.slider.update:
+                id: slider_dimbrightness
+                value: !lambda return x;
+      - if:
+          condition:
+            and:
+              - lambda: return id(brightness_controls_ready) && !id(backlight_update);
+              - light.is_on: led
+              - lvgl.page.is_showing: saver_page
+          then:
+            - script.execute:
+                id: apply_backlight_brightness
+                brightness: !lambda return x / 100.0f;
 
   - id: s_default_brightness
     platform: template
@@ -5001,17 +5038,21 @@ number:
     min_value: 20
     max_value: 100
     on_value:
-      - component.update: s_default_brightness
       - if:
           condition:
-            lvgl.page.is_showing: saver_page
+            lambda: return id(brightness_controls_ready);
           then:
-            - script.execute: saver_enabled
-          else:
+            - lvgl.slider.update:
+                id: slider_brightness
+                value: !lambda return x;
+      - if:
+          condition:
+            and:
+              - lambda: return id(brightness_controls_ready) && !id(backlight_update);
+              - not:
+                  lvgl.page.is_showing: saver_page
+          then:
             - script.execute: turn_on_led
-      - lvgl.slider.update:
-          id: slider_brightness
-          value: !lambda return x;
 
   - id: presence_delayed_off
     platform: template
@@ -5229,6 +5270,11 @@ globals:
     type: std::string
     restore_value: false
     initial_value: '""'
+  # Ignore widget defaults until saved brightness values have been restored.
+  - id: brightness_controls_ready
+    type: bool
+    restore_value: false
+    initial_value: "false"
   # Suppress HA-command handling for local backlight updates.
   - id: backlight_update
     type: bool
@@ -11827,7 +11873,7 @@ lvgl:
                         on_value:
                           - if:
                               condition:
-                                lambda: return (x != id(s_saver_brightness).state);
+                                lambda: return id(brightness_controls_ready) && (x != id(s_saver_brightness).state);
                               then:
                                 - number.set:
                                     id: s_saver_brightness
@@ -12123,7 +12169,7 @@ lvgl:
                         on_value:
                           - if:
                               condition:
-                                lambda: return (x != id(s_default_brightness).state);
+                                lambda: return id(brightness_controls_ready) && (x != id(s_default_brightness).state);
                               then:
                                 - number.set:
                                     id: s_default_brightness
