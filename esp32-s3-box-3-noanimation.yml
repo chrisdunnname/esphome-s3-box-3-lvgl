@@ -251,12 +251,12 @@ substitutions:
 
 ###### Default Images ######
   loading_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/loading_lvgl.png
-  # idle_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/idle.png
-  listening_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/listening.png
-  thinking_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/thinking.png
-  replying_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/replying.png
-  error_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/error.png
-  # timer_finished_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/timer_finished_320_240.png
+  # idle_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/t_idle.png
+  listening_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/t_listening.png
+  thinking_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/t_thinking.png
+  replying_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/t_replying.png
+  error_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/t_error.png
+  # timer_finished_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/t_timer_finished_320_240.png
   # logo_illustration_file: https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/raw/main/images/logo.png
   
 ######  Animated Voice Assistant images ######
@@ -333,7 +333,7 @@ substitutions:
 
 ################################### DO NOT CHANGE BELOW HERE UNLESS YOU ARE FAMILIAR WITH ESPHOME ###################################
 
-  project_version: "2026.12.01"
+  project_version: "2026.12.02"
 
   media_http_buffer_size: "250000"
   speaker_buffer_duration: 500ms
@@ -10918,16 +10918,16 @@ lvgl:
                   id: lbl_v_text_request1
                   align: TOP_MID
                   text_align: left
-                  text_color: 0x000000
+                  styles: label_text_color
                   text_font: my_font
                   long_mode: DOT
-                  bg_color: 0xFFFFFF
-                  bg_opa: COVER
+                  bg_opa: TRANSP
+                  border_width: 0
                   pad_left: 5
                   pad_right: 5
                   x: 0
-                  y: 35
-                  height: 15
+                  y: 31
+                  height: 16
                   width: 90%
                   text: " "
               - obj:
@@ -10971,32 +10971,32 @@ lvgl:
                   id: lbl_v_text_request2
                   align: TOP_MID
                   text_align: left
-                  text_color: 0x000000
+                  styles: label_text_color
                   text_font: my_font
                   long_mode: DOT
-                  bg_color: 0xFFFFFF
-                  bg_opa: COVER
+                  bg_opa: TRANSP
+                  border_width: 0
                   pad_left: 5
                   pad_right: 5
                   x: 0
-                  y: 35
-                  height: 15
+                  y: 31
+                  height: 16
                   width: 90%
                   text: " "
               - label: 
                   id: lbl_v_text_response
                   align: BOTTOM_MID
                   text_align: left
-                  text_color: 0x000000
+                  styles: label_text_color
                   text_font: my_font
                   long_mode: DOT
-                  bg_color: 0xFFFFFF
-                  bg_opa: COVER
+                  bg_opa: TRANSP
+                  border_width: 0
                   pad_left: 5
                   pad_right: 5
                   x: 0
-                  y: -35
-                  height: 15
+                  y: -31
+                  height: 16
                   width: 90%
                   text: " "
               - obj:
