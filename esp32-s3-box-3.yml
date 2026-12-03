@@ -1601,7 +1601,7 @@ micro_wake_word:
       id: stop
       internal: true
       probability_cutoff: 0.40  # Higher threshold reduces false stop detections
-      sliding_window_size: 5    # Longer averaging window reduces false triggers
+      sliding_window_size: 4    # Shorter averaging window improves stop responsiveness
   on_wake_word_detected:
     - if:
         condition:
@@ -6939,7 +6939,8 @@ lvgl:
   id: lvgl_display
   touchscreens:
     - touchscreen_id: gt911_touchscreen
-      long_press_time: 65ms
+      long_press_time: 55ms
+      long_press_repeat_time: 250ms
   bottom_layer:
     bg_color: 0x000000
   buffer_size: ${lvgl_buffer_size}
@@ -9110,6 +9111,13 @@ lvgl:
                                   lambda: return !lv_obj_has_state(id(btn_media_down), LV_STATE_DISABLED);
                                 then:
                                   - media_player.volume_down: speaker_media_player
+                        on_long_press_repeat:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_down), LV_STATE_DISABLED);
+                                then:
+                                  - media_player.volume_down: speaker_media_player
                     - button:
                         <<: *media_control_button
                         id: btn_media_up
@@ -9123,6 +9131,13 @@ lvgl:
                               text_font: ${media_control_font}
                               align: CENTER
                         on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_media_up), LV_STATE_DISABLED);
+                                then:
+                                  - media_player.volume_up: speaker_media_player
+                        on_long_press_repeat:
                           then:
                             - if:
                                 condition:
@@ -9340,6 +9355,16 @@ lvgl:
                                       action: media_player.volume_down
                                       data:
                                         entity_id: media_player.${external_media_player}
+                        on_long_press_repeat:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_down), LV_STATE_DISABLED);
+                                then:
+                                  - homeassistant.action:
+                                      action: media_player.volume_down
+                                      data:
+                                        entity_id: media_player.${external_media_player}
                     - button:
                         <<: *media_control_button
                         id: btn_ext_media_up
@@ -9353,6 +9378,16 @@ lvgl:
                               text_font: ${media_control_font}
                               align: CENTER
                         on_long_press:
+                          then:
+                            - if:
+                                condition:
+                                  lambda: return !lv_obj_has_state(id(btn_ext_media_up), LV_STATE_DISABLED);
+                                then:
+                                  - homeassistant.action:
+                                      action: media_player.volume_up
+                                      data:
+                                        entity_id: media_player.${external_media_player}
+                        on_long_press_repeat:
                           then:
                             - if:
                                 condition:
