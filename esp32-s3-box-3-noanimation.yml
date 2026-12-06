@@ -161,9 +161,11 @@ substitutions:
   scenes6_icon_on: "\U000F0502" #icon from icon_glyphs
   
   alarm_entity: alarm_control_panel.alarmo #Alarm - tested with Alarmo
+  alarm_code_required: "true" #false skips the keypad; Home Assistant must allow alarm actions without a code
   alarm_background_on: 0x001a00 #Set to 0x000000 to disable
   alarm_background_pending: 0x330d00 #Set to 0x000000 to disable
   alarm_background_triggered: 0x4d0000 #Set to 0x000000 to disable
+  keypad_page_title: "Code"
   
   security_page_title: "Security"
   security_page_hide_from_navigation: false
@@ -183,8 +185,6 @@ substitutions:
   weather_page_title: "Weather"
   weather_page_hide_from_navigation: true
   weather_entity: ${screensaver_weather_entity} # Override independently of the screensaver.
-
-  keypad_page_title: "Code"
   
   screensaver_page_title: " "
   screensaver_weather_entity: weather.home #weather
@@ -10158,9 +10158,19 @@ lvgl:
                               condition:
                                 lambda: return (id(alarm_status).state != "disarmed");
                               then:
-                                - lambda: |-
-                                    id(alarm_action) = "disarm";
-                                - lvgl.page.show: alarm_keypad_page
+                                - if:
+                                    condition:
+                                      lambda: return ${alarm_code_required};
+                                    then:
+                                      - lambda: |-
+                                          id(alarm_action) = "disarm";
+                                      - lvgl.page.show: alarm_keypad_page
+                                    else:
+                                      - homeassistant.action:
+                                          action: alarm_control_panel.alarm_disarm
+                                          data:
+                                            entity_id: ${alarm_entity}
+                                      - script.execute: set_alarm_status
                       - id: but_armhome
                         width: 1
                         control:
@@ -10169,7 +10179,7 @@ lvgl:
                         on_long_press:
                           - if:
                               condition:
-                                lambda: return (id(alarm_status).state == "disarmed");
+                                lambda: return (!${alarm_code_required} || id(alarm_status).state == "disarmed");
                               then:
                                 - homeassistant.action:
                                     action: alarm_control_panel.alarm_arm_home
@@ -10188,7 +10198,7 @@ lvgl:
                         on_long_press:
                           - if:
                               condition:
-                                lambda: return (id(alarm_status).state == "disarmed");
+                                lambda: return (!${alarm_code_required} || id(alarm_status).state == "disarmed");
                               then:
                                 - homeassistant.action:
                                     action: alarm_control_panel.alarm_arm_away
@@ -10207,7 +10217,7 @@ lvgl:
                         on_long_press:
                           - if:
                               condition:
-                                lambda: return (id(alarm_status).state == "disarmed");
+                                lambda: return (!${alarm_code_required} || id(alarm_status).state == "disarmed");
                               then:
                                 - homeassistant.action:
                                     action: alarm_control_panel.alarm_arm_night

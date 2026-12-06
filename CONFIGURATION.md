@@ -290,17 +290,19 @@ Hiding the page from navigation removes it from the navigation arrows and swipin
 
 ### Alarm
 Alarm integration was designed for Alarmo but can support other integrations like Envisalink where alarm modes and statuses are consistent. The background settings change the color on all pages to indicate alarm status. When the alarm is off the default background color will be used, but when the alarm is pending, on or triggered the color will change as specified here. This means you can easily see if the alarm is armed.
+If alarm_code_required is true then activating the alarm does not require a code but a code is required to deactivate or change alarm modes. When required a number keypad will display for the user to enter the code.
 
 ```
   alarm_entity: alarm_control_panel.alarmo #Alarm - tested with Alarmo
+  alarm_code_required: "true" #false skips the keypad; Home Assistant must allow alarm actions without a code
   alarm_background_on: 0x001a00 #Set to 0x000000 for black
   alarm_background_pending: 0x330d00 #Set to 0x000000 for black
   alarm_background_triggered: 0x4d0000 #Set to 0x000000 for black
+  keypad_page_title: "Code"
 ```
 
 ### Security Page
 The security page will show the alarm controls but includes three additional buttons that can be any device that supports a toggle switch to turn it on or off. The buttons on this page also support lock/unlock actions for lock devices. 
-Activating the alarm does not require a code but a code is required to deactivate. When required a number keypad will display for the user to enter the code. The title of this page can be configured.
 Hiding the page from navigation removes it from the navigation arrows and swiping.
 
 ```
@@ -318,7 +320,6 @@ Hiding the page from navigation removes it from the navigation arrows and swipin
   security3_entity: lock.lock3 #lock,switch,light,media_player,climate,fan,humidifier,cover,script,siren
   security3_icon_off: "\U000F033F" #icon from icon_glyphs
   security3_icon_on: "\U000F033E" #icon from icon_glyphs
-  keypad_page_title: "Code"
 ```
 
 ### Weather Page
