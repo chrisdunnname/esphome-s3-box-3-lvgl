@@ -289,11 +289,13 @@ Hiding the page from navigation removes it from the navigation arrows and swipin
 ```
 
 ### Alarm
-Alarm integration was designed for Alarmo but can support other integrations like Envisalink where alarm modes and statuses are consistent. The background settings change the color on all pages to indicate alarm status. When the alarm is off the default background color will be used, but when the alarm is pending, on or triggered the color will change as specified here. This means you can easily see if the alarm is armed.
+Alarm integration was designed for Alarmo. The background settings change the color on all pages to indicate alarm status. When the alarm is off the default background color will be used, but when the alarm is pending, on or triggered the color will change as specified here. This means you can easily see if the alarm is armed.
 If alarm_code_required is true then activating the alarm does not require a code but a code is required to deactivate or change alarm modes. When required a number keypad will display for the user to enter the code.
+Enabling the alarm as security icon changes the security button on the home page to show the alarm status icon instead of the default padlock icon. 
 
 ```
   alarm_entity: alarm_control_panel.alarmo #Alarm - tested with Alarmo
+  alarm_as_security_icon: "false" #true uses alarm status glyph/color for any home shortcut targeting security_page
   alarm_code_required: "true" #false skips the keypad; Home Assistant must allow alarm actions without a code
   alarm_background_on: 0x001a00 #Set to 0x000000 for black
   alarm_background_pending: 0x330d00 #Set to 0x000000 for black

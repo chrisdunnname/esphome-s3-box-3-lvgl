@@ -1,5 +1,6 @@
 # ESP32-S3-Box-3 LVGL Firmware 
 ESPHome Configuration for the S3-Box-3 with an LVGL UI.
+Designed for reliability, using native ESPHome capability with no custom components and endless flexibility.
 
 This firmware provides the S3 box 3 with a voice assistant, timers, screen saver with analog/digital clock and sleep, 12/24 hour time, media controls, radar presence, wi-fi presence, temperature (in Celsius or Fahrenheit) and humidity sensing, battery levels and indicator, alarm integration, alarm clock, internal and external audio, notifications with sound, and multiple pages for lights, thermostats, switches, media, scenes, locks other devices from your Home Assistant.
 A weather service from Home Assistant (e.g. open weather map) can provide temperature and condition for the screen saver.
@@ -34,6 +35,7 @@ Key Components:
 - Micro Wake Word Models: https://github.com/esphome/micro-wake-word-models/
 - LVGL: https://esphome.io/components/lvgl/
 - Sendspin: https://www.sendspin-audio.com/
+- Alarmo: https://github.com/nielsfaber/alarmo
 
 # Requirements
 Requires [S3-Box-3](https://www.espressif.com/en/dev-board/esp32-s3-box-3-en).
@@ -41,7 +43,7 @@ Requires [S3-Box-3](https://www.espressif.com/en/dev-board/esp32-s3-box-3-en).
 Sensor dock & battery are optional to use radar, battery level and temperature/humidity functionality.
 
 The minimum supported ESPHome version is 2026.11.0.
-Last tested on Home Assistant 2026.11 and ESPHome Version 2026.11.
+Last tested on Home Assistant 2026.12 and ESPHome Version 2026.11.
 
 # Loading
 ![boot_screen-dark](screenshots/boot_screen-dark.png)
@@ -70,6 +72,7 @@ Last tested on Home Assistant 2026.11 and ESPHome Version 2026.11.
 - An alarm clock indicator will appear when the alarm clock is enabled and will launch the alarm settings page. 
 - A timer status indicator will appear while a timer is running and will launch the time remaining page
 - The alarm status indicator shows current alarm status and launches the security page
+- Optionally you can replace the security page padlock icon with a dynamic live alarm status
 - The microphone indicator is a mute switch
 - The home assistant indicator indicates if the API is connected
 - The wifi status indicator indicates if the WIFI is connected and launches the wifi page
@@ -159,10 +162,13 @@ Tap the change temperature buttons to move slightly or long press to change fast
 # Security
 ![security_page-dark](screenshots/security_page-dark.png)
 - The page title and code page title are configurable.
-- The security page provides buttons to toggle three security items. These will work for locks or any other entity that supports a toggle function including switch, light, media_player, climate, fan, humidifier, cover, script or siren. Icons for the On and Off state can be configured for each entity and must exist in the icon glyphs (default is padlock lock/unlock icons).
-- Icons on this page are red for off and green for on to indicate security status.
-- Keypad - Pin code is required for alarm deactivation or changing modes, but not activation.
+- The security page provides buttons to toggle three security items. These will work for locks or any other entity that supports a toggle function including switch, light, media_player, climate, fan, humidifier, cover, script or siren. Icons for the On and Off state can be configured for each entity and must exist in the icon glyphs (default is padlock lock/unlock icons)
+- If no buttons are configured the alarm moves to the top of the page.
+- Keypad - Pin code if enabled is required for alarm deactivation or changing modes, but not activation.
 - The device background which defaults to black will change color based on alarm status. The colors are configurable.
+- The alarm status text and selected button will change color based on the alarm status.
+- Only enabled Alarmo alarm mode options will be displayed.
+- This page will open automatically if the alarm fails to arm or is triggered. A scrolling list of the open sensors will appear below the alarm modes.
 
 ![alarm_keypad_page-dark](screenshots/alarm_keypad_page-dark.png)
 

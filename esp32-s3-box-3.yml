@@ -161,6 +161,7 @@ substitutions:
   scenes6_icon_on: "\U000F0502" #icon from icon_glyphs
   
   alarm_entity: alarm_control_panel.alarmo #Alarm - tested with Alarmo
+  alarm_as_security_icon: "false" #true uses alarm status glyph/color for any home shortcut targeting security_page
   alarm_code_required: "true" #false skips the keypad; Home Assistant must allow alarm actions without a code
   alarm_background_on: 0x001a00 #Set to 0x000000 to disable
   alarm_background_pending: 0x330d00 #Set to 0x000000 to disable
@@ -333,7 +334,7 @@ substitutions:
 
 ################################### DO NOT CHANGE BELOW HERE UNLESS YOU ARE FAMILIAR WITH ESPHOME ###################################
 
-  project_version: "2026.12.02"
+  project_version: "2026.12.07"
 
   media_http_buffer_size: "250000"
   speaker_buffer_duration: 500ms
@@ -794,6 +795,8 @@ api:
         condition:
           lambda: return client_info.find("Home Assistant") != std::string::npos;
         then:
+          - lambda: id(alarm_ha_connected) = true;
+          - script.execute: set_alarm_status
           - script.execute: weather_connected
   on_client_disconnected:
     - lambda: id(api_connection) = false;
@@ -802,6 +805,22 @@ api:
         condition:
           lambda: return client_info.find("Home Assistant") != std::string::npos;
         then:
+          - lambda: |-
+              id(alarm_ha_connected) = false;
+              id(alarm_trigger_alert_pending) = false;
+              id(alarm_sensors_alert_pending) = false;
+              id(alarm_open_sensors_baselined) = false;
+              id(alarm_open_sensors_alert_value).clear();
+              id(alarm_was_triggered) = false;
+              // Keep callback registrations, but require fresh open_sensors after reconnect.
+              for (size_t i = 0; i < id(alarm_sensor_name_subscribed).size(); ++i) id(alarm_sensor_name_subscribed)[i] = false;
+              id(alarm_open_sensors).publish_state("");
+              id(alarm_pending_mode) = -1;
+              id(alarm_status).publish_state("unavailable");
+              id(alarm_supported_features).publish_state(NAN);
+          - script.execute: set_alarm_status
+          - script.stop: subscribe_alarm_sensor_names
+          - script.stop: show_security_alert
           - script.execute: clear_external_now_playing
           - lambda: |-
               id(ha_media_status).publish_state("");
@@ -962,6 +981,14 @@ light:
                   - script.execute: pause_display
 
 sensor:
+  - platform: homeassistant
+    id: alarm_supported_features
+    entity_id: ${alarm_entity}
+    attribute: supported_features
+    internal: true
+    on_value:
+      - script.execute: set_alarm_status
+
   - platform: homeassistant
     id: ha_external_features
     entity_id: media_player.${external_media_player}
@@ -2823,6 +2850,7 @@ script:
                                   - lvgl.page.is_showing: notification_page
                                   - lvgl.page.is_showing: image_page
                                   - lvgl.page.is_showing: alarm_keypad_page
+                                  - lvgl.page.is_showing: security_page
                                   - lvgl.page.is_showing: time_remaining_page
                                   - lvgl.page.is_showing: timer_finished_page
                             then:
@@ -3408,217 +3436,532 @@ script:
       - script.execute: draw_display
     mode: parallel
 
-  - id: set_alarm_status
+  # All buttons and keypad submissions share validation and the two code/no-code paths.
+  - id: request_alarm_mode
+    parameters:
+      mode: int
+      code: std::string
+      with_code: bool
     then:
       - if:
-          condition: 
-              lambda: return (id(alarm_status).state == "disarmed");
+          condition:
+            lambda: |-
+              static constexpr uint32_t features[] = {0U, 1U, 2U, 4U, 32U, 16U};
+              return mode >= 0 && mode < 6 && id(alarm_ha_connected) && id(alarm_available) &&
+                  (mode != 0 || with_code || id(alarm_status).state != "disarmed") &&
+                  (mode == 0 || (std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & features[mode]) != 0));
           then:
-            - lvgl.label.update:
-                id: lbl_alarm_status
-                text: "Disarmed"
-            - lvgl.buttonmatrix.update:
-                id: btn_mx_alarm
-                items:
-                  checked:
-                    text_color: red
             - if:
-                condition: 
-                  lambda: return (id(uimode).current_option() == "Light");
+                condition:
+                  lambda: return !with_code && ${alarm_code_required} && (mode == 0 || id(alarm_status).state != "disarmed");
                 then:
-                  - lvgl.style.update:
-                      id: page_content
-                      bg_color: 0xFFFFFF
-                  - lvgl.style.update:
-                      id: ssaver_bg
-                      bg_color: 0xFFFFFF
+                  - lambda: id(alarm_pending_mode) = mode;
+                  - lvgl.page.show: alarm_keypad_page
                 else:
-                  - lvgl.style.update:
-                      id: page_content
-                      bg_color: 0x000000
-                  - lvgl.style.update:
-                      id: ssaver_bg
-                      bg_color: 0x000000
+                  - if:
+                      condition:
+                        lambda: return with_code;
+                      then:
+                        - homeassistant.action:
+                            action: !lambda |-
+                              static const char *const services[] = {
+                                "alarm_control_panel.alarm_disarm", "alarm_control_panel.alarm_arm_home", "alarm_control_panel.alarm_arm_away", "alarm_control_panel.alarm_arm_night", "alarm_control_panel.alarm_arm_vacation", "alarm_control_panel.alarm_arm_custom_bypass"};
+                              return std::string(services[mode]);
+                            data:
+                              entity_id: ${alarm_entity}
+                              code: !lambda return code;
+                      else:
+                        - homeassistant.action:
+                            action: !lambda |-
+                              static const char *const services[] = {
+                                "alarm_control_panel.alarm_disarm", "alarm_control_panel.alarm_arm_home", "alarm_control_panel.alarm_arm_away", "alarm_control_panel.alarm_arm_night", "alarm_control_panel.alarm_arm_vacation", "alarm_control_panel.alarm_arm_custom_bypass"};
+                              return std::string(services[mode]);
+                            data:
+                              entity_id: ${alarm_entity}
+
+  # Incoming alarm data requests attention; presentation/name refreshes never do.
+  - id: check_alarm_open_sensor_alert
+    then:
+      - if:
+          condition:
+            lambda: return id(alarm_ha_connected);
+          then:
+            - if:
+                condition:
+                  lambda: return id(alarm_open_sensors_baselined) && !id(alarm_open_sensor_ids).empty() && id(alarm_open_sensors).state != id(alarm_open_sensors_alert_value);
+                then:
+                  - lambda: id(alarm_sensors_alert_pending) = true;
+                  - script.execute: show_security_alert
+            - lambda: |-
+                id(alarm_open_sensors_baselined) = true;
+                id(alarm_open_sensors_alert_value) = id(alarm_open_sensors).state;
+                if (id(alarm_open_sensor_ids).empty()) id(alarm_sensors_alert_pending) = false;
+          else:
+            - lambda: |-
+                id(alarm_open_sensors_baselined) = false;
+                id(alarm_open_sensors_alert_value).clear();
+                id(alarm_sensors_alert_pending) = false;
+
+  - id: show_security_alert
+    mode: restart
+    then:
+      # State and open_sensors normally arrive together; wake/open once per burst.
+      - delay: 250ms
+      - wait_until:
+          or:
+            - lambda: return !id(init_in_progress);
+            - lambda: return !id(alarm_ha_connected);
+      - if:
+          condition:
+            and:
+              - lambda: return id(alarm_ha_connected);
+              - not:
+                  lvgl.page.is_showing: ota_page
+              - or:
+                  - lambda: return id(alarm_trigger_alert_pending) && id(alarm_status).state == "triggered";
+                  - lambda: return id(alarm_sensors_alert_pending) && !id(alarm_open_sensor_ids).empty();
+          then:
+            - script.stop: saver_enabled
+            - script.execute: set_alarm_status
+            - script.execute: refresh_alarm_open_sensor_message
+            - lvgl.widget.hide: boot_screen
+            - lvgl.widget.show: [top_layer, lbl_time]
+            - lvgl.page.show: security_page
+            # Reuse normal brightness, LVGL resume, blanking cancellation and idle timing.
+            - script.execute: turn_on_led
+      - lambda: |-
+          id(alarm_trigger_alert_pending) = false;
+          id(alarm_sensors_alert_pending) = false;
+
+  - id: parse_alarm_open_sensors
+    mode: restart
+    then:
+      - lambda: |-
+          // Alarmo sends a Python dictionary repr, not JSON. Only quoted keys/state
+          // strings are accepted; never evaluate it or replace apostrophes globally.
+          std::vector<std::string> parsed;
+          const std::string &raw = id(alarm_open_sensors).state;
+          auto parse = [&]() -> bool {
+            size_t pos = 0;
+            auto space = [&]() {
+              while (pos < raw.size() && (raw[pos] == ' ' || raw[pos] == '\t' || raw[pos] == '\r' || raw[pos] == '\n')) ++pos;
+            };
+            auto quoted = [&](std::string &value) -> bool {
+              if (pos >= raw.size() || (raw[pos] != '\'' && raw[pos] != '"')) return false;
+              const char quote = raw[pos++];
+              value.clear();
+              while (pos < raw.size()) {
+                char ch = raw[pos++];
+                if (ch == quote) return true;
+                if (ch == '\\') {
+                  if (pos == raw.size()) return false;
+                  ch = raw[pos++];
+                }
+                value += ch;
+              }
+              return false;
+            };
+            space();
+            if (pos == raw.size() || raw[pos++] != '{') return false;
+            space();
+            if (pos < raw.size() && raw[pos] == '}') {
+              ++pos; space(); return pos == raw.size();
+            }
+            while (pos < raw.size()) {
+              std::string entity, state;
+              if (!quoted(entity)) return false;
+              const size_t dot = entity.find('.');
+              if (dot == std::string::npos || dot == 0 || dot + 1 == entity.size()) return false;
+              for (size_t i = 0; i < entity.size(); ++i) {
+                const char ch = entity[i];
+                if (!(ch >= 'a' && ch <= 'z') && !(ch >= '0' && ch <= '9') && ch != '_' && !(ch == '.' && i == dot)) return false;
+              }
+              space();
+              if (pos == raw.size() || raw[pos++] != ':') return false;
+              space();
+              if (!quoted(state)) return false;
+              if (std::find(parsed.begin(), parsed.end(), entity) == parsed.end()) parsed.push_back(entity);
+              space();
+              if (pos == raw.size()) return false;
+              if (raw[pos] == '}') {
+                ++pos; space(); return pos == raw.size();
+              }
+              if (raw[pos++] != ',') return false;
+              space();
+            }
+            return false;
+          };
+          // Empty, unknown, unavailable, None/null and malformed input all clear the list.
+          if (!id(alarm_ha_connected) || !parse()) parsed.clear();
+          if (id(alarm_open_sensor_ids) != parsed) {
+            id(alarm_open_sensor_ids).swap(parsed);
+            id(refresh_alarm_open_sensor_message).execute();
+            id(subscribe_alarm_sensor_names).execute();
+          }
+      - script.execute: check_alarm_open_sensor_alert
+
+  - id: subscribe_alarm_sensor_names
+    mode: restart
+    then:
+      - delay: 1ms
+      - lambda: |-
+          // Run after the raw-state callback returns: registration grows the API's
+          // callback vector and must never invalidate its active iteration.
+          for (const auto &entity : id(alarm_open_sensor_ids)) {
+            auto &keys = id(alarm_sensor_name_ids);
+            if (std::find(keys.begin(), keys.end(), entity) != keys.end()) continue;
+            const size_t index = keys.size();
+            keys.push_back(entity);
+            id(alarm_sensor_names).emplace_back();
+            id(alarm_sensor_name_subscribed).push_back(false);
+            // Install one callback per entity. The automatic startup/reconnect request
+            // is one-shot; the live request below creates exactly one HA listener.
+            esphome::api::global_api_server->get_home_assistant_state(
+                std::string(entity), std::string("friendly_name"),
+                std::function<void(esphome::StringRef)>([index](esphome::StringRef name) {
+                  std::string value = name.str();
+                  if (value == "None" || value == "null" || value == "unknown" || value == "unavailable") value.clear();
+                  for (auto &ch : value) if (ch == '\r' || ch == '\n') ch = ' ';
+                  if (id(alarm_sensor_names)[index] == value) return;
+                  id(alarm_sensor_names)[index].swap(value);
+                  const auto &active = id(alarm_open_sensor_ids);
+                  if (std::find(active.begin(), active.end(), id(alarm_sensor_name_ids)[index]) != active.end())
+                    id(refresh_alarm_open_sensor_message).execute();
+                }));
+          }
+      - while:
+          condition:
+            lambda: |-
+              if (!id(alarm_ha_connected)) return false;
+              for (const auto &entity : id(alarm_open_sensor_ids)) {
+                const auto &keys = id(alarm_sensor_name_ids);
+                const auto it = std::find(keys.begin(), keys.end(), entity);
+                if (it != keys.end() && !id(alarm_sensor_name_subscribed)[it - keys.begin()]) return true;
+              }
+              return false;
+          then:
+            - lambda: |-
+                for (const auto &entity : id(alarm_open_sensor_ids)) {
+                  const auto &keys = id(alarm_sensor_name_ids);
+                  const size_t index = std::find(keys.begin(), keys.end(), entity) - keys.begin();
+                  if (index == keys.size() || id(alarm_sensor_name_subscribed)[index]) continue;
+                  esphome::api::SubscribeHomeAssistantStateResponse request;
+                  request.entity_id = esphome::StringRef(entity);
+                  request.attribute = esphome::StringRef("friendly_name");
+                  request.once = false;
+                  for (auto &client : esphome::api::global_api_server->active_clients()) {
+                    if (client->is_connection_setup() && std::string(client->get_name()).find("Home Assistant") != std::string::npos) {
+                      if (client->send_message(request)) id(alarm_sensor_name_subscribed)[index] = true;
+                      break;
+                    }
+                  }
+                }
+            - delay: 250ms
+
+  - id: refresh_alarm_open_sensor_message
+    then:
+      - lambda: |-
+          std::string text;
+          text.reserve(id(alarm_open_sensors_text).size());
+          if (id(alarm_ha_connected)) {
+            for (const auto &entity : id(alarm_open_sensor_ids)) {
+              const auto &keys = id(alarm_sensor_name_ids);
+              const auto it = std::find(keys.begin(), keys.end(), entity);
+              const size_t index = it - keys.begin();
+              const std::string &name = index < keys.size() && !id(alarm_sensor_names)[index].empty() ? id(alarm_sensor_names)[index] : entity;
+              if (!text.empty()) text += ", ";
+              text += name;
+            }
+          }
+          id(alarm_open_sensors_changed) = text != id(alarm_open_sensors_text);
+          if (id(alarm_open_sensors_changed)) id(alarm_open_sensors_text).swap(text);
+      - if:
+          condition:
+            lambda: return id(alarm_open_sensors_changed);
+          then:
+            - lvgl.label.update:
+                id: lbl_alarm_open_sensors
+                text: !lambda return id(alarm_open_sensors_text);
+            - lvgl.widget.update:
+                id: alarm_open_sensors_panel
+                hidden: !lambda return !id(alarm_available) || id(alarm_open_sensors_text).empty();
+            - script.execute: set_security_layout
+
+  # A received state remains received across API disconnects (including unknown/unavailable).
+  - id: set_security_layout
+    then:
+      - if:
+          condition:
+            lambda: |-
+              static uint8_t previous = 255;
+              const uint8_t key = (id(security1_item).has_state() || id(security2_item).has_state() || id(security3_item).has_state() ? 1 : 0) | (id(alarm_open_sensors_text).empty() ? 0 : 2);
+              if (key == previous) return false;
+              previous = key;
+              return true;
+          then:
+            - if:
+                condition:
+                  lambda: return !(id(security1_item).has_state() || id(security2_item).has_state() || id(security3_item).has_state());
+                then:
+                  - lvgl.widget.update:
+                      id: lbl_alarm_status
+                      align: TOP_MID
+                      x: 0
+                      y: 36
+                  - lvgl.widget.update:
+                      id: alarm_mode_row
+                      align: TOP_MID
+                      x: 0
+                      y: 60
+                      height: 60
+                  - lvgl.widget.update:
+                      id: alarm_open_sensors_panel
+                      align: TOP_MID
+                      x: 0
+                      y: 126
+                else:
+                  - lvgl.widget.update:
+                      id: lbl_alarm_status
+                      align: CENTER
+                      x: 0
+                      y: 10
+                  - lvgl.widget.update:
+                      id: alarm_mode_row
+                      align: CENTER
+                      x: 0
+                      y: 45
+                      height: !lambda 'return id(alarm_open_sensors_text).empty() ? 60 : 56;'
+                  - lvgl.widget.update:
+                      id: alarm_open_sensors_panel
+                      align: TOP_MID
+                      x: 0
+                      y: 190
+
+  # One presentation refresh for entity/capability updates and UI theme changes.
+  - id: set_alarm_status
+    then:
+      - lambda: |-
+          const auto &state = id(alarm_status).state;
+          id(alarm_available) = id(alarm_ha_connected) &&
+              (state == "disarmed" || state == "armed_home" || state == "armed_away" ||
+               state == "armed_night" || state == "armed_custom_bypass" || state == "armed_vacation" ||
+               state == "arming" || state == "pending" || state == "disarming" || state == "triggered");
+          id(alarm_state_color) = !id(alarm_available) ? 0x808080 :
+              (state == "arming" || state == "pending" || state == "disarming") ? 0xFFBF00 :
+              (state == "disarmed" || state == "triggered") ? 0xFF0000 : 0x00FF00;
+          id(alarm_state_icon) = "\U000F0ECC";
+          if (id(alarm_available)) {
+            if (state == "disarmed") id(alarm_state_icon) = "\U000F099E";
+            if (state == "armed_home") id(alarm_state_icon) = "\U000F068A";
+            if (state == "armed_away") id(alarm_state_icon) = "\U000F099D";
+            if (state == "armed_night") id(alarm_state_icon) = "\U000F1828";
+            if (state == "armed_custom_bypass") id(alarm_state_icon) = "\U000F0483";
+            if (state == "armed_vacation") id(alarm_state_icon) = "\U000F06BB";
+            if (state == "arming") id(alarm_state_icon) = "\U000F0565";
+            if (state == "pending") id(alarm_state_icon) = "\U000F0499";
+            if (state == "disarming") id(alarm_state_icon) = "\U000F099E";
+          }
+      - if:
+          condition:
+            lambda: |-
+              static const char *previous_icon = nullptr;
+              static uint32_t previous_color = 0;
+              static uint8_t previous_state = 255;
+              static size_t previous_theme = 255;
+              // Equal configured colors must still distinguish shared glyph states.
+              const uint8_t state = !id(alarm_available) ? 0 : (id(alarm_status).state == "disarming" ? 1 : 2);
+              const size_t theme = id(uimode).active_index().value_or(255);
+              if (id(uimode).current_option() == id(current_uimode) && previous_state == state && previous_icon == id(alarm_state_icon) && previous_color == id(alarm_state_color) && previous_theme == theme) return false;
+              previous_icon = id(alarm_state_icon);
+              previous_color = id(alarm_state_color);
+              previous_state = state;
+              previous_theme = theme;
+              return true;
+          then:
+            - lvgl.widget.update:
+                id: alarm_mode_row
+                hidden: !lambda return !id(alarm_available);
+            - lvgl.widget.update:
+                id: alarm_open_sensors_panel
+                hidden: !lambda return !id(alarm_available) || id(alarm_open_sensors_text).empty();
+            - lvgl.label.update:
+                id: lbl_alarm_status
+                hidden: !lambda return !id(alarm_available);
+                text_color: !lambda return lv_color_hex(id(alarm_state_color));
+                text: !lambda |-
+                  if (!id(alarm_available)) return std::string("Unavailable");
+                  const auto &state = id(alarm_status).state;
+                  if (state == "disarmed") return std::string("Disarmed");
+                  if (state == "armed_home") return std::string("Armed Home");
+                  if (state == "armed_away") return std::string("Armed Away");
+                  if (state == "armed_night") return std::string("Armed Night");
+                  if (state == "armed_custom_bypass") return std::string("Armed Custom Bypass");
+                  if (state == "armed_vacation") return std::string("Armed Travel");
+                  if (state == "arming") return std::string("Arming");
+                  if (state == "pending") return std::string("Pending");
+                  if (state == "disarming") return std::string("Disarming");
+                  return std::string("Triggered");
             - lvgl.label.update:
                 id: lbl_alarm
-                text: !lambda |-
-                  static char buf[10];
-                  std::string icon;
-                  icon = "\U000F099E";
-                  snprintf(buf, sizeof(buf), "%s", icon.c_str());
-                  return buf;
-                text_color: red
-            - lvgl.matrix.button.update:
+                hidden: !lambda return !id(alarm_available);
+                text_color: !lambda return lv_color_hex(id(alarm_state_color));
+            - lvgl.style.update:
+                id: page_content
+                bg_color: !lambda |-
+                  const auto &state = id(alarm_status).state;
+                  uint32_t tint = 0;
+                  if (id(alarm_available)) {
+                    if (state.compare(0, 6, "armed_") == 0) tint = ${alarm_background_on};
+                    else if (state == "arming" || state == "pending" || state == "disarming") tint = ${alarm_background_pending};
+                    else if (state == "triggered") tint = ${alarm_background_triggered};
+                  }
+                  const bool light = id(uimode).current_option() == "Light";
+                  if (tint == 0) return lv_color_hex(light ? 0xFFFFFF : 0x000000);
+                  const auto color = lv_color_hex(tint);
+                  return light ? lv_color_mix(lv_color_hex(0xFFFFFF), color, 204) : color; // 80% white
+            - lvgl.style.update:
+                id: ssaver_bg
+                bg_color: !lambda |-
+                  const auto &state = id(alarm_status).state;
+                  uint32_t tint = 0;
+                  if (id(alarm_available)) {
+                    if (state.compare(0, 6, "armed_") == 0) tint = ${alarm_background_on};
+                    else if (state == "arming" || state == "pending" || state == "disarming") tint = ${alarm_background_pending};
+                    else if (state == "triggered") tint = ${alarm_background_triggered};
+                  }
+                  const bool light = id(uimode).current_option() == "Light";
+                  if (tint == 0) return lv_color_hex(light ? 0xFFFFFF : 0x000000);
+                  const auto color = lv_color_hex(tint);
+                  return light ? lv_color_mix(lv_color_hex(0xFFFFFF), color, 204) : color; // 80% white
+            # Literal configuration guards let the compiler discard disabled home updates.
+            - lambda: |-
+                // The glyph is const char*: bypass the text handler's std::string conversion.
+                lv_label_set_text(id(lbl_alarm), id(alarm_state_icon));
+                if (${alarm_as_security_icon}) {
+                  if (strcmp("${home1_page}", "security_page") == 0) {
+                    // Capture the configured color before the first status override.
+                    static const lv_color_t configured_color = lv_obj_get_style_text_color(id(ico_home_1), LV_PART_MAIN);
+                    lv_label_set_text(id(ico_home_1), id(alarm_available) ? id(alarm_state_icon) : "${home1_icon}");
+                    lv_obj_set_style_text_color(id(ico_home_1), id(alarm_available) ? lv_color_hex(id(alarm_state_color)) : configured_color, LV_PART_MAIN);
+                  }
+                  if (strcmp("${home2_page}", "security_page") == 0) {
+                    // Capture the configured color before the first status override.
+                    static const lv_color_t configured_color = lv_obj_get_style_text_color(id(ico_home_2), LV_PART_MAIN);
+                    lv_label_set_text(id(ico_home_2), id(alarm_available) ? id(alarm_state_icon) : "${home2_icon}");
+                    lv_obj_set_style_text_color(id(ico_home_2), id(alarm_available) ? lv_color_hex(id(alarm_state_color)) : configured_color, LV_PART_MAIN);
+                  }
+                  if (strcmp("${home3_page}", "security_page") == 0) {
+                    // Capture the configured color before the first status override.
+                    static const lv_color_t configured_color = lv_obj_get_style_text_color(id(ico_home_3), LV_PART_MAIN);
+                    lv_label_set_text(id(ico_home_3), id(alarm_available) ? id(alarm_state_icon) : "${home3_icon}");
+                    lv_obj_set_style_text_color(id(ico_home_3), id(alarm_available) ? lv_color_hex(id(alarm_state_color)) : configured_color, LV_PART_MAIN);
+                  }
+                  if (strcmp("${home4_page}", "security_page") == 0) {
+                    // Capture the configured color before the first status override.
+                    static const lv_color_t configured_color = lv_obj_get_style_text_color(id(ico_home_4), LV_PART_MAIN);
+                    lv_label_set_text(id(ico_home_4), id(alarm_available) ? id(alarm_state_icon) : "${home4_icon}");
+                    lv_obj_set_style_text_color(id(ico_home_4), id(alarm_available) ? lv_color_hex(id(alarm_state_color)) : configured_color, LV_PART_MAIN);
+                  }
+                  if (strcmp("${home5_page}", "security_page") == 0) {
+                    // Capture the configured color before the first status override.
+                    static const lv_color_t configured_color = lv_obj_get_style_text_color(id(ico_home_5), LV_PART_MAIN);
+                    lv_label_set_text(id(ico_home_5), id(alarm_available) ? id(alarm_state_icon) : "${home5_icon}");
+                    lv_obj_set_style_text_color(id(ico_home_5), id(alarm_available) ? lv_color_hex(id(alarm_state_color)) : configured_color, LV_PART_MAIN);
+                  }
+                  if (strcmp("${home6_page}", "security_page") == 0) {
+                    // Capture the configured color before the first status override.
+                    static const lv_color_t configured_color = lv_obj_get_style_text_color(id(ico_home_6), LV_PART_MAIN);
+                    lv_label_set_text(id(ico_home_6), id(alarm_available) ? id(alarm_state_icon) : "${home6_icon}");
+                    lv_obj_set_style_text_color(id(ico_home_6), id(alarm_available) ? lv_color_hex(id(alarm_state_color)) : configured_color, LV_PART_MAIN);
+                  }
+                }
+      - if:
+          condition:
+            and:
+              - lvgl.page.is_showing: security_page
+              - lambda: |-
+                  static const char *previous_icon = nullptr;
+                  static uint32_t previous_color = 0;
+                  static uint8_t previous_state = 255;
+                  static size_t previous_theme = 255;
+                  // Equal configured colors must still distinguish shared glyph states.
+                  const uint8_t state = !id(alarm_available) ? 0 : (id(alarm_status).state == "disarming" ? 1 : 2);
+                  const size_t theme = id(uimode).active_index().value_or(255);
+                  static uint32_t previous_features = 0;
+                  const uint32_t features = std::isfinite(id(alarm_supported_features).state) ? static_cast<uint32_t>(id(alarm_supported_features).state) & 55U : 0U;
+                  if (id(uimode).current_option() == id(current_uimode) && previous_state == state && previous_icon == id(alarm_state_icon) && previous_color == id(alarm_state_color) && previous_theme == theme && previous_features == features) return false;
+                  previous_icon = id(alarm_state_icon);
+                  previous_color = id(alarm_state_color);
+                  previous_state = state;
+                  previous_theme = theme;
+                  previous_features = features;
+                  return true;
+          then:
+            - lvgl.widget.update:
                 id: but_disarm
-                selected: true
-                control:
-                  checked: true
-      - if:
-          condition: 
-              lambda: return (id(alarm_status).state == "pending");
-          then:
+                state:
+                  disabled: !lambda return !(id(alarm_available));
+                  checked: !lambda return id(alarm_available) && id(alarm_status).state == "disarmed";
             - lvgl.label.update:
-                id: lbl_alarm_status
-                text: "Pending"
-            - lvgl.buttonmatrix.update:
-                id: btn_mx_alarm
-                items:
-                  checked:
-                    text_color: amber
-            - lvgl.style.update:
-                id: page_content
-                bg_color: ${alarm_background_pending}
-            - lvgl.style.update:
-                id: ssaver_bg
-                bg_color: ${alarm_background_pending}
-            - lvgl.label.update:
-                id: lbl_alarm
-                text_color: amber  
-      - if:
-          condition: 
-              lambda: return (id(alarm_status).state == "arming");
-          then:
-            - lvgl.label.update:
-                id: lbl_alarm_status
-                text: "Arming"
-            - lvgl.buttonmatrix.update:
-                id: btn_mx_alarm
-                items:
-                  checked:
-                    text_color: amber
-            - lvgl.style.update:
-                id: page_content
-                bg_color: ${alarm_background_pending}
-            - lvgl.style.update:
-                id: ssaver_bg
-                bg_color: ${alarm_background_pending}
-            - lvgl.label.update:
-                id: lbl_alarm
-                text: !lambda |-
-                  static char buf[10];
-                  std::string icon;
-                  icon = "\U000F0565";
-                  snprintf(buf, sizeof(buf), "%s", icon.c_str());
-                  return buf;
-                text_color: amber                  
-      - if:
-          condition: 
-              lambda: return (id(alarm_status).state == "armed_home");
-          then:
-            - lvgl.label.update:
-                id: lbl_alarm_status
-                text: "Armed Home"
-            - lvgl.buttonmatrix.update:
-                id: btn_mx_alarm
-                items:
-                  checked:
-                    text_color: lime
-            - lvgl.style.update:
-                id: page_content
-                bg_color: ${alarm_background_on}
-            - lvgl.style.update:
-                id: ssaver_bg
-                bg_color: ${alarm_background_on}
-            - lvgl.label.update:
-                id: lbl_alarm
-                text: !lambda |-
-                  static char buf[10];
-                  std::string icon;
-                  icon = "\U000F068A";
-                  snprintf(buf, sizeof(buf), "%s", icon.c_str());
-                  return buf;
-                text_color: green
-            - lvgl.matrix.button.update:
+                id: ico_alarm_disarm
+                text_color: !lambda |-
+                  return lv_color_hex(!id(alarm_available) ? 0x808080 : id(alarm_status).state == "disarmed" ?
+                      id(alarm_state_color) : (id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF));
+            - lvgl.widget.update:
                 id: but_armhome
-                selected: true
-                control:
-                  checked: true
-      - if:
-          condition: 
-              lambda: return (id(alarm_status).state == "armed_away");
-          then:
+                hidden: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 1U) != 0);
+                state:
+                  disabled: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 1U) != 0);
+                  checked: !lambda return id(alarm_available) && id(alarm_status).state == "armed_home";
             - lvgl.label.update:
-                id: lbl_alarm_status
-                text: "Armed Away"
-            - lvgl.buttonmatrix.update:
-                id: btn_mx_alarm
-                items:
-                  checked:
-                    text_color: lime
-            - lvgl.style.update:
-                id: page_content
-                bg_color: ${alarm_background_on}
-            - lvgl.style.update:
-                id: ssaver_bg
-                bg_color: ${alarm_background_on}
-            - lvgl.label.update:
-                id: lbl_alarm
-                text: !lambda |-
-                  static char buf[10];
-                  std::string icon;
-                  icon = "\U000F099D";
-                  snprintf(buf, sizeof(buf), "%s", icon.c_str());
-                  return buf;
-                text_color: green
-            - lvgl.matrix.button.update:
+                id: ico_alarm_armhome
+                text_color: !lambda |-
+                  return lv_color_hex(!id(alarm_available) ? 0x808080 : id(alarm_status).state == "armed_home" ?
+                      id(alarm_state_color) : (id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF));
+            - lvgl.widget.update:
                 id: but_armaway
-                selected: true
-                control:
-                  checked: true
-      - if:
-          condition: 
-              lambda: return (id(alarm_status).state == "armed_night");
-          then:
+                hidden: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 2U) != 0);
+                state:
+                  disabled: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 2U) != 0);
+                  checked: !lambda return id(alarm_available) && id(alarm_status).state == "armed_away";
             - lvgl.label.update:
-                id: lbl_alarm_status
-                text: "Armed Night"
-            - lvgl.buttonmatrix.update:
-                id: btn_mx_alarm
-                items:
-                  checked:
-                    text_color: lime
-            - lvgl.style.update:
-                id: page_content
-                bg_color: ${alarm_background_on}
-            - lvgl.style.update:
-                id: ssaver_bg
-                bg_color: ${alarm_background_on}
-            - lvgl.label.update:
-                id: lbl_alarm
-                text: !lambda |-
-                  static char buf[10];
-                  std::string icon;
-                  icon = "\U000F1828";
-                  snprintf(buf, sizeof(buf), "%s", icon.c_str());
-                  return buf;
-                text_color: green
-            - lvgl.matrix.button.update:
+                id: ico_alarm_armaway
+                text_color: !lambda |-
+                  return lv_color_hex(!id(alarm_available) ? 0x808080 : id(alarm_status).state == "armed_away" ?
+                      id(alarm_state_color) : (id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF));
+            - lvgl.widget.update:
                 id: but_armnight
-                selected: true
-                control:
-                  checked: true
-      - if:
-          condition: 
-              lambda: return (id(alarm_status).state == "triggered");
-          then:
+                hidden: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 4U) != 0);
+                state:
+                  disabled: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 4U) != 0);
+                  checked: !lambda return id(alarm_available) && id(alarm_status).state == "armed_night";
             - lvgl.label.update:
-                id: lbl_alarm_status
-                text: "Triggered"
-            - lvgl.buttonmatrix.update:
-                id: btn_mx_alarm
-                items:
-                  checked:
-                    text_color: red
-            - lvgl.style.update:
-                id: page_content
-                bg_color: ${alarm_background_triggered}
-            - lvgl.style.update:
-                id: ssaver_bg
-                bg_color: ${alarm_background_triggered}
+                id: ico_alarm_armnight
+                text_color: !lambda |-
+                  return lv_color_hex(!id(alarm_available) ? 0x808080 : id(alarm_status).state == "armed_night" ?
+                      id(alarm_state_color) : (id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF));
+            - lvgl.widget.update:
+                id: but_armcustom
+                hidden: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 16U) != 0);
+                state:
+                  disabled: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 16U) != 0);
+                  checked: !lambda return id(alarm_available) && id(alarm_status).state == "armed_custom_bypass";
             - lvgl.label.update:
-                id: lbl_alarm
-                text_color: red 
-      - lvgl.widget.redraw:
+                id: ico_alarm_armcustom
+                text_color: !lambda |-
+                  return lv_color_hex(!id(alarm_available) ? 0x808080 : id(alarm_status).state == "armed_custom_bypass" ?
+                      id(alarm_state_color) : (id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF));
+            - lvgl.widget.update:
+                id: but_armtravel
+                hidden: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 32U) != 0);
+                state:
+                  disabled: !lambda return !(id(alarm_available) && std::isfinite(id(alarm_supported_features).state) && (static_cast<uint32_t>(id(alarm_supported_features).state) & 32U) != 0);
+                  checked: !lambda return id(alarm_available) && id(alarm_status).state == "armed_vacation";
+            - lvgl.label.update:
+                id: ico_alarm_armtravel
+                text_color: !lambda |-
+                  return lv_color_hex(!id(alarm_available) ? 0x808080 : id(alarm_status).state == "armed_vacation" ?
+                      id(alarm_state_color) : (id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF));
 
   - id: show_notification
     then:
@@ -4121,6 +4464,14 @@ script:
                 id: media_button_style
                 text_color: !lambda |-
                   return lv_color_hex(id(uimode).current_option() == "Light" ? 0x000000 : 0xFFFFFF);
+            - lvgl.style.update:
+                id: alarm_sensor_panel_style
+                bg_color: !lambda 'return lv_color_hex(id(uimode).current_option() == "Light" ? 0xFFF4F4 : 0x151515);'
+                border_color: !lambda 'return lv_color_hex(id(uimode).current_option() == "Light" ? 0xD9AAAA : 0x85433D);'
+            - lvgl.style.update:
+                id: alarm_sensor_text_style
+                text_color: !lambda 'return lv_color_hex(id(uimode).current_option() == "Light" ? 0xA40000 : 0xFF8A80);'
+            - script.execute: set_alarm_status
             - lambda: strncpy(id(current_uimode), id(uimode).current_option().c_str(), 50);
             - lvgl.widget.redraw:
 
@@ -5344,9 +5695,66 @@ globals:
   - id: global_is_timer
     type: bool
     restore_value: false
-  - id: alarm_action
+  # Alert edges and reconnect baselines are runtime-only, never restored.
+  - id: alarm_was_triggered
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: alarm_open_sensors_baselined
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: alarm_open_sensors_alert_value
     type: std::string
-    initial_value: ""
+    restore_value: false
+  - id: alarm_trigger_alert_pending
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: alarm_sensors_alert_pending
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: alarm_open_sensor_ids
+    type: std::vector<std::string>
+    restore_value: false
+  - id: alarm_sensor_name_ids
+    type: std::vector<std::string>
+    restore_value: false
+  - id: alarm_sensor_names
+    type: std::vector<std::string>
+    restore_value: false
+  - id: alarm_sensor_name_subscribed
+    type: std::vector<bool>
+    restore_value: false
+  - id: alarm_open_sensors_text
+    type: std::string
+    restore_value: false
+  - id: alarm_open_sensors_changed
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  # Internal alarm presentation; only Home Assistant confirms checked states.
+  - id: alarm_ha_connected
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: alarm_available
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: alarm_state_color
+    type: uint32_t
+    restore_value: false
+    initial_value: "0x808080"
+  - id: alarm_state_icon
+    type: const char *
+    restore_value: false
+    initial_value: '"\U000F0ECC"'
+  - id: alarm_pending_mode
+    type: int8_t
+    restore_value: false
+    initial_value: "-1"
   - id: global_is_assisting
     type: bool
     restore_value: false
@@ -5760,6 +6168,11 @@ font:
       - "\U000F0CE1"# arrow-up-bold-circle
       - "\U000F0047"# arrow-down-bold-circle
       
+      - "${ '󰒃' if alarm_as_security_icon in ['true', True] or '󰒃' in [home1_icon, home2_icon, home3_icon, home4_icon, home5_icon, home6_icon] else '' }" # only when used on Home
+      - "${ '󰚻' if alarm_as_security_icon in ['true', True] or '󰚻' in [home1_icon, home2_icon, home3_icon, home4_icon, home5_icon, home6_icon] else '' }" # only when used on Home
+      - "${ '󰒙' if alarm_as_security_icon in ['true', True] or '󰒙' in [home1_icon, home2_icon, home3_icon, home4_icon, home5_icon, home6_icon] else '' }" # only when used on Home
+      - "${ '󰻌' if alarm_as_security_icon in ['true', True] or '󰻌' in [home1_icon, home2_icon, home3_icon, home4_icon, home5_icon, home6_icon] else '' }" # only when used on Home
+
   - file: ${icon_font_file}
     id: icon_font
     size: 14
@@ -5818,6 +6231,11 @@ font:
       - "\U000F0F2F" # exceptional
       - "\U000F1828" # armed night
 
+      - "\U000F0483" # Armed Custom Bypass
+      - "\U000F06BB" # Armed Travel
+      - "\U000F0499" # pending
+      - "\U000F0ECC" # triggered / unavailable
+
   - file: ${icon_font_file}
     id: icon_font_30
     size: 30
@@ -5858,6 +6276,13 @@ font:
       - "\U000F0F2F" # exceptional
       - "\U000F14E4" # sunny-off
 
+      - "\U000F099E" # Disarmed
+      - "\U000F068A" # Armed Home
+      - "\U000F099D" # Armed Away
+      - "\U000F1828" # Armed Night
+      - "\U000F0483" # Armed Custom Bypass
+      - "\U000F06BB" # Armed Travel
+
   - file: ${icon_font_file}
     id: icon_font_80
     size: 75
@@ -5866,6 +6291,14 @@ font:
       '${font_alarm_icon_glyphs}'
 
 text_sensor:
+  - platform: homeassistant
+    id: alarm_open_sensors
+    entity_id: ${alarm_entity}
+    attribute: open_sensors
+    internal: true
+    on_value:
+      - script.execute: parse_alarm_open_sensors
+
   - platform: homeassistant
     id: ha_external_shuffle
     entity_id: media_player.${external_media_player}
@@ -6274,10 +6707,16 @@ text_sensor:
     id: alarm_status
     on_value:
       then:
-        - lvgl.widget.show: lbl_alarm_status
-        - lvgl.widget.show: lbl_alarm
-        - lvgl.widget.show: btn_mx_alarm
         - script.execute: set_alarm_status
+        - if:
+            condition:
+              lambda: return id(alarm_ha_connected) && x == "triggered" && !id(alarm_was_triggered);
+            then:
+              - lambda: id(alarm_trigger_alert_pending) = true;
+              - script.execute: show_security_alert
+        - lambda: |-
+            id(alarm_was_triggered) = (x == "triggered");
+            if (x != "triggered") id(alarm_trigger_alert_pending) = false;
 
 ### CLIMATE PAGE TEXT SENSORS ###
   - platform: homeassistant
@@ -6770,6 +7209,7 @@ text_sensor:
     internal: true
     on_value:
       then:
+        - script.execute: set_security_layout
         - lvgl.widget.show: lbl_security_1
         - lvgl.widget.show: but_security_1
         - lvgl.widget.update:
@@ -6796,6 +7236,7 @@ text_sensor:
     internal: true
     on_value:
       then:
+        - script.execute: set_security_layout
         - lvgl.widget.show: lbl_security_2
         - lvgl.widget.show: but_security_2
         - lvgl.widget.update:
@@ -6822,6 +7263,7 @@ text_sensor:
     internal: true
     on_value:
       then:
+        - script.execute: set_security_layout
         - lvgl.widget.show: lbl_security_3
         - lvgl.widget.show: but_security_3
         - lvgl.widget.update:
@@ -6877,55 +7319,16 @@ key_collector:
     back_keys: "*"
     allowed_keys: "0123456789*#"
     timeout: 10s
-    on_progress:
-      - if:
-          condition:
-            lambda: return (0 != x.compare(std::string{""}));
-          then:
-            - lambda: |-
-                ESP_LOGD("LVGL Keypad", "Current PIN: %s", x.c_str());
     on_timeout:
+      - lambda: id(alarm_pending_mode) = -1;
       - lvgl.page.show: security_page
     on_result:
-      - lambda: |-
-          ESP_LOGD("LVGL Keypad", "Submitted PIN: %s", x.c_str());
-      - if:
-          condition:
-            lambda: return (id(alarm_action) == "disarm");
-          then:
-            - homeassistant.action:
-                  action: alarm_control_panel.alarm_disarm
-                  data:
-                    entity_id: ${alarm_entity}
-                    code: !lambda return x.c_str();
-      - if:
-          condition:
-            lambda: return (id(alarm_action) == "armhome");
-          then:
-            - homeassistant.action:
-                  action: alarm_control_panel.alarm_arm_home
-                  data:
-                    entity_id: ${alarm_entity}
-                    code: !lambda return x.c_str();
-      - if:
-          condition:
-            lambda: return (id(alarm_action) == "armaway");
-          then:
-            - homeassistant.action:
-                  action: alarm_control_panel.alarm_arm_away
-                  data:
-                    entity_id: ${alarm_entity}
-                    code: !lambda return x.c_str();
-      - if:
-          condition:
-            lambda: return (id(alarm_action) == "armnight");
-          then:
-            - homeassistant.action:
-                  action: alarm_control_panel.alarm_arm_night
-                  data:
-                    entity_id: ${alarm_entity}
-                    code: !lambda return x.c_str();
-      - lambda: id(alarm_action) = "";
+      - script.execute:
+          id: request_alarm_mode
+          mode: !lambda return id(alarm_pending_mode);
+          code: !lambda return x;
+          with_code: true
+      - lambda: id(alarm_pending_mode) = -1;
       - script.execute: set_alarm_status
       - lvgl.page.show: security_page
                     
@@ -9881,6 +10284,9 @@ lvgl:
 
     - id: security_page
       skip: ${security_page_hide_from_navigation}
+      on_load:
+        - script.execute: set_alarm_status
+        - script.execute: set_security_layout
       on_swipe_left:
         - lambda: 'lv_indev_wait_release(lv_indev_get_act());'
         - lvgl.page.next:
@@ -10122,112 +10528,191 @@ lvgl:
                                       action: homeassistant.toggle
                                       data:
                                         entity_id: ${security3_entity}
-              - buttonmatrix:
+              # Hidden flex children do not reserve space; all visible modes share the row.
+              - obj:
+                  id: alarm_mode_row
+                  hidden: true
                   align: CENTER
                   width: 100%
                   height: 60
                   y: 45
                   bg_opa: TRANSP
-                  border_color: 0x0077b3
                   border_width: 0
-                  styles: label_text_color
                   pad_all: 6
-                  id: btn_mx_alarm
-                  hidden: true
-                  one_checked: true
-                  items:
-                    text_font: icon_font_55
-                    styles: 
-                      - button_style
-                      - label_text_color
-                    border_width: 0
-                    pressed:
-                      styles: button_pressed_style
-                    checked:
-                      styles: button_checked_style
-                      text_color: lime
-                  rows:
-                    - buttons:
-                      - id: but_disarm
-                        width: 1
-                        control:
-                          checkable: true
-                        text: "\U000F099E"
+                  layout:
+                    type: FLEX
+                    flex_flow: ROW
+                    flex_align_cross: CENTER
+                    pad_column: 4
+                  widgets:
+                    - button:
+                        id: but_disarm
+                        width: 0
+                        height: 100%
+                        flex_grow: 1
+                        pad_all: 0
+                        checkable: false
+                        hidden: false
+                        state:
+                          disabled: true
+                        styles: button_style
+                        pressed:
+                          styles: button_pressed_style
+                        checked:
+                          styles: button_checked_style
+                        widgets:
+                          - label:
+                              id: ico_alarm_disarm
+                              align: CENTER
+                              text_font: icon_font_30
+                              styles: label_text_color
+                              text: "\U000F099E"
                         on_long_press:
-                          - if:
-                              condition:
-                                lambda: return (id(alarm_status).state != "disarmed");
-                              then:
-                                - if:
-                                    condition:
-                                      lambda: return ${alarm_code_required};
-                                    then:
-                                      - lambda: |-
-                                          id(alarm_action) = "disarm";
-                                      - lvgl.page.show: alarm_keypad_page
-                                    else:
-                                      - homeassistant.action:
-                                          action: alarm_control_panel.alarm_disarm
-                                          data:
-                                            entity_id: ${alarm_entity}
-                                      - script.execute: set_alarm_status
-                      - id: but_armhome
-                        width: 1
-                        control:
-                          checkable: true
-                        text: "\U000F068A"
+                          - script.execute:
+                              id: request_alarm_mode
+                              mode: 0
+                              code: ""
+                              with_code: false
+                    - button:
+                        id: but_armhome
+                        width: 0
+                        height: 100%
+                        flex_grow: 1
+                        pad_all: 0
+                        checkable: false
+                        hidden: true
+                        state:
+                          disabled: true
+                        styles: button_style
+                        pressed:
+                          styles: button_pressed_style
+                        checked:
+                          styles: button_checked_style
+                        widgets:
+                          - label:
+                              id: ico_alarm_armhome
+                              align: CENTER
+                              text_font: icon_font_30
+                              styles: label_text_color
+                              text: "\U000F068A"
                         on_long_press:
-                          - if:
-                              condition:
-                                lambda: return (!${alarm_code_required} || id(alarm_status).state == "disarmed");
-                              then:
-                                - homeassistant.action:
-                                    action: alarm_control_panel.alarm_arm_home
-                                    data:
-                                      entity_id: ${alarm_entity}
-                                - script.execute: set_alarm_status
-                              else:
-                                - lambda: |-
-                                    id(alarm_action) = "armhome";
-                                - lvgl.page.show: alarm_keypad_page
-                      - id: but_armaway
-                        width: 1
-                        control:
-                          checkable: true
-                        text: "\U000F099D"
+                          - script.execute:
+                              id: request_alarm_mode
+                              mode: 1
+                              code: ""
+                              with_code: false
+                    - button:
+                        id: but_armaway
+                        width: 0
+                        height: 100%
+                        flex_grow: 1
+                        pad_all: 0
+                        checkable: false
+                        hidden: true
+                        state:
+                          disabled: true
+                        styles: button_style
+                        pressed:
+                          styles: button_pressed_style
+                        checked:
+                          styles: button_checked_style
+                        widgets:
+                          - label:
+                              id: ico_alarm_armaway
+                              align: CENTER
+                              text_font: icon_font_30
+                              styles: label_text_color
+                              text: "\U000F099D"
                         on_long_press:
-                          - if:
-                              condition:
-                                lambda: return (!${alarm_code_required} || id(alarm_status).state == "disarmed");
-                              then:
-                                - homeassistant.action:
-                                    action: alarm_control_panel.alarm_arm_away
-                                    data:
-                                      entity_id: ${alarm_entity}
-                                - script.execute: set_alarm_status
-                              else:
-                                - lambda: |-
-                                    id(alarm_action) = "armaway";
-                                - lvgl.page.show: alarm_keypad_page
-                      - id: but_armnight
-                        width: 1
-                        control:
-                          checkable: true
-                        text: "\U000F1828"
+                          - script.execute:
+                              id: request_alarm_mode
+                              mode: 2
+                              code: ""
+                              with_code: false
+                    - button:
+                        id: but_armnight
+                        width: 0
+                        height: 100%
+                        flex_grow: 1
+                        pad_all: 0
+                        checkable: false
+                        hidden: true
+                        state:
+                          disabled: true
+                        styles: button_style
+                        pressed:
+                          styles: button_pressed_style
+                        checked:
+                          styles: button_checked_style
+                        widgets:
+                          - label:
+                              id: ico_alarm_armnight
+                              align: CENTER
+                              text_font: icon_font_30
+                              styles: label_text_color
+                              text: "\U000F1828"
                         on_long_press:
-                          - if:
-                              condition:
-                                lambda: return (!${alarm_code_required} || id(alarm_status).state == "disarmed");
-                              then:
-                                - homeassistant.action:
-                                    action: alarm_control_panel.alarm_arm_night
-                                    data:
-                                      entity_id: ${alarm_entity}
-                                - script.execute: set_alarm_status
-                              else:
-                                - lambda: |-
-                                    id(alarm_action) = "armnight";
-                                - lvgl.page.show: alarm_keypad_page
+                          - script.execute:
+                              id: request_alarm_mode
+                              mode: 3
+                              code: ""
+                              with_code: false
+                    - button:
+                        id: but_armtravel
+                        width: 0
+                        height: 100%
+                        flex_grow: 1
+                        pad_all: 0
+                        checkable: false
+                        hidden: true
+                        state:
+                          disabled: true
+                        styles: button_style
+                        pressed:
+                          styles: button_pressed_style
+                        checked:
+                          styles: button_checked_style
+                        widgets:
+                          - label:
+                              id: ico_alarm_armtravel
+                              align: CENTER
+                              text_font: icon_font_30
+                              styles: label_text_color
+                              text: "\U000F06BB"
+                        on_long_press:
+                          - script.execute:
+                              id: request_alarm_mode
+                              mode: 4
+                              code: ""
+                              with_code: false
+                    - button:
+                        id: but_armcustom
+                        width: 0
+                        height: 100%
+                        flex_grow: 1
+                        pad_all: 0
+                        checkable: false
+                        hidden: true
+                        state:
+                          disabled: true
+                        styles: button_style
+                        pressed:
+                          styles: button_pressed_style
+                        checked:
+                          styles: button_checked_style
+                        widgets:
+                          - label:
+                              id: ico_alarm_armcustom
+                              align: CENTER
+                              text_font: icon_font_30
+                              styles: label_text_color
+                              text: "\U000F0483"
+                        on_long_press:
+                          - script.execute:
+                              id: request_alarm_mode
+                              mode: 5
+                              code: ""
+                              with_code: false
               - label:
                   id: lbl_alarm_status
                   hidden: true
@@ -10235,9 +10720,36 @@ lvgl:
                   align: CENTER
                   text_align: CENTER
                   styles: label_text_color_blue
-                  text_font: my_font12
                   x: 0
                   y: 10
+
+              - obj:
+                  id: alarm_open_sensors_panel
+                  hidden: true
+                  align: TOP_MID
+                  x: 0
+                  y: 190
+                  width: 308
+                  height: 20
+                  styles: [button_style, alarm_sensor_panel_style]
+                  clickable: false
+                  scrollable: false
+                  pad_top: 2
+                  pad_bottom: 2
+                  pad_left: 6
+                  pad_right: 6
+                  widgets:
+                    - label:
+                        id: lbl_alarm_open_sensors
+                        align: CENTER
+                        width: 100%
+                        height: 16
+                        text: " "
+                        text_font: my_font12
+                        styles: alarm_sensor_text_style
+                        text_align: CENTER
+                        long_mode: SCROLL_CIRCULAR
+                        recolor: false
 
     - id: weather_page
       skip: ${weather_page_hide_from_navigation}
@@ -11575,7 +12087,7 @@ lvgl:
                           - script.execute: set_vamode
                     - checkbox:
                         id: chk_mute_reponse
-                        text: "Mute Responses"
+                        text: "Mute Response"
                         align: LEFT_MID
                         text_align: LEFT
                         styles: label_text_color
@@ -11587,7 +12099,7 @@ lvgl:
                           switch.toggle: mute_response_switch
                     - checkbox:
                         id: chk_display_conversation
-                        text: "Show Responses"
+                        text: "Show Response"
                         align: LEFT_MID
                         text_align: LEFT
                         styles: label_text_color
@@ -13048,6 +13560,16 @@ lvgl:
       text_color: 0xFFFFFF
       width: 100%
       height: ${taskbar_height}
+    # Opaque message colors isolate red sensor names from every alarm tint.
+    - id: alarm_sensor_panel_style
+      bg_color: 0x151515
+      bg_opa: COVER
+      bg_grad_dir: NONE
+      border_color: 0x85433D
+      border_opa: COVER
+      border_width: 1
+    - id: alarm_sensor_text_style
+      text_color: 0xFF8A80
     - id: media_text_style
       text_color: 0xFFFFFF
     - id: media_button_style
