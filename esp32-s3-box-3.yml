@@ -3817,8 +3817,20 @@ script:
                   }
                   const bool light = id(uimode).current_option() == "Light";
                   if (tint == 0) return lv_color_hex(light ? 0xFFFFFF : 0x000000);
+                  if (light) {
+                    // Brighten the hue before white mixing and RGB565 conversion.
+                    const uint32_t red = (tint >> 16) & 255U;
+                    const uint32_t green = (tint >> 8) & 255U;
+                    const uint32_t blue = tint & 255U;
+                    const uint32_t peak = std::max(red, std::max(green, blue));
+                    if (red != green || green != blue) {
+                      tint = (((red * 255U + peak / 2U) / peak) << 16) |
+                             (((green * 255U + peak / 2U) / peak) << 8) |
+                              ((blue * 255U + peak / 2U) / peak);
+                    }
+                  }
                   const auto color = lv_color_hex(tint);
-                  return light ? lv_color_mix(lv_color_hex(0xFFFFFF), color, 204) : color; // 80% white
+                  return light ? lv_color_mix(lv_color_hex(0xFFFFFF), color, 153) : color; // 60% white
             - lvgl.style.update:
                 id: ssaver_bg
                 bg_color: !lambda |-
@@ -3831,8 +3843,20 @@ script:
                   }
                   const bool light = id(uimode).current_option() == "Light";
                   if (tint == 0) return lv_color_hex(light ? 0xFFFFFF : 0x000000);
+                  if (light) {
+                    // Brighten the hue before white mixing and RGB565 conversion.
+                    const uint32_t red = (tint >> 16) & 255U;
+                    const uint32_t green = (tint >> 8) & 255U;
+                    const uint32_t blue = tint & 255U;
+                    const uint32_t peak = std::max(red, std::max(green, blue));
+                    if (red != green || green != blue) {
+                      tint = (((red * 255U + peak / 2U) / peak) << 16) |
+                             (((green * 255U + peak / 2U) / peak) << 8) |
+                              ((blue * 255U + peak / 2U) / peak);
+                    }
+                  }
                   const auto color = lv_color_hex(tint);
-                  return light ? lv_color_mix(lv_color_hex(0xFFFFFF), color, 204) : color; // 80% white
+                  return light ? lv_color_mix(lv_color_hex(0xFFFFFF), color, 153) : color; // 60% white
             # Literal configuration guards let the compiler discard disabled home updates.
             - lambda: |-
                 // The glyph is const char*: bypass the text handler's std::string conversion.
