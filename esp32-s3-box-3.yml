@@ -2811,6 +2811,13 @@ script:
           condition:
             lambda: return !id(init_in_progress);
           then:
+            # Capture once, before draw_display changes the page or wakes the screen.
+            - lambda: |-
+                if (id(global_is_assisting) && id(voice_assistant_return_page) == -2) {
+                  id(voice_assistant_return_page) =
+                      !id(led).remote_values.is_on() || id(lvgl_display).is_paused() || id(saver_page).is_showing()
+                          ? -1 : static_cast<int>(id(lvgl_display).get_current_page());
+                }
             - if:
                 condition:
                   or:
@@ -2832,30 +2839,39 @@ script:
                         - script.execute: set_vamode
                         - if:
                             condition:
-                              not:
-                                or:
-                                  - lambda: |-
-                                      return (id(voice_assistant_phase) == ${voice_assist_listening_phase_id});
-                                  - lambda: |-
-                                      return (id(voice_assistant_phase) == ${voice_assist_thinking_phase_id});
-                                  - lambda: |-
-                                      return (id(voice_assistant_phase) == ${voice_assist_replying_phase_id});
-                                  - lambda: |-
-                                      return (id(voice_assistant_phase) == ${voice_assist_error_phase_id});
-                                  - lambda: |-
-                                      return (id(voice_assistant_phase) == ${voice_assist_timer_finished_phase_id});
-                                  - lambda: |-
-                                      return (id(voice_assistant_phase) == ${voice_assist_timer_finishing_phase_id});
-                                  - lvgl.page.is_showing: media_page
-                                  - lvgl.page.is_showing: notification_page
-                                  - lvgl.page.is_showing: image_page
-                                  - lvgl.page.is_showing: alarm_keypad_page
-                                  - lvgl.page.is_showing: security_page
-                                  - lvgl.page.is_showing: time_remaining_page
-                                  - lvgl.page.is_showing: timer_finished_page
+                              lambda: |-
+                                return !id(global_is_assisting) &&
+                                    (id(voice_assistant_phase) == ${voice_assist_idle_phase_id} ||
+                                     id(voice_assistant_phase) == ${voice_assist_muted_phase_id});
                             then:
                               - lvgl.widget.hide: but_snooze
-                              - lvgl.page.show: ${default_page}
+                              - if:
+                                  condition:
+                                    lambda: return id(voice_assistant_return_page) != -2;
+                                  then:
+                                    - if:
+                                        condition:
+                                          lambda: return id(voice_assistant_return_page) >= 0;
+                                        then:
+                                          - lambda: |-
+                                              id(lvgl_display).show_page(id(voice_assistant_return_page), LV_SCREEN_LOAD_ANIM_NONE, 0);
+                                        else:
+                                          - lvgl.page.show: ${default_page}
+                                    - globals.set:
+                                        id: voice_assistant_return_page
+                                        value: '-2'
+                                  else:
+                                    # Leave ordinary pages alone on subsequent idle redraws.
+                                    - if:
+                                        condition:
+                                          or:
+                                            - lvgl.page.is_showing: saver_page
+                                            - lvgl.page.is_showing: listening_page
+                                            - lvgl.page.is_showing: thinking_page
+                                            - lvgl.page.is_showing: replying_page
+                                            - lvgl.page.is_showing: error_page
+                                        then:
+                                          - lvgl.page.show: ${default_page}
                         - if:
                             condition:
                               lambda: |-
@@ -4593,7 +4609,6 @@ script:
       - lambda: id(alarmclock_ringing) = false;
       - lvgl.widget.hide: but_snooze
       - switch.turn_off: timer_ringing
-      - lvgl.page.show: ${default_page}
       - script.execute: draw_display
       - delay: !lambda "return id(snooze_time).state * 1000;"
       - if:
@@ -4613,7 +4628,6 @@ script:
       - lvgl.widget.hide: but_snooze
       - switch.turn_off: timer_ringing
       - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
-      - lvgl.page.show: ${default_page}
       - script.execute: draw_display
     mode: restart
 
@@ -5655,6 +5669,11 @@ globals:
     type: bool
     restore_value: false
     initial_value: "false"
+  # -2: no saved interaction; -1: use default_page; otherwise an LVGL page index.
+  - id: voice_assistant_return_page
+    type: int
+    restore_value: false
+    initial_value: '-2'
   - id: voice_request_cancelled
     type: bool
     restore_value: false
