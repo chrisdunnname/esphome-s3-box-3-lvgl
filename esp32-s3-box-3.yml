@@ -6290,7 +6290,7 @@ font:
       - "\U000F00AC"# blinds closed
       - "\U000F1A6B"# roller-shade open
       - "\U000F1A6C"# roller-shade closed
-      - "\U000F0CE1"# arrow-up-bold-circle
+      - "\U000F005F" # arrow-up-bold-circle
       - "\U000F0047"# arrow-down-bold-circle
       
       - "${ '󰒃' if alarm_as_security_icon in ['true', True] or '󰒃' in [home1_icon, home2_icon, home3_icon, home4_icon, home5_icon, home6_icon] else '' }" # only when used on Home
@@ -6397,7 +6397,7 @@ font:
       - "\U000F067F" # snowy-rainy
       - "\U000F075D" # vol plus
       - "\U000F075E" # vol minus
-      - "\U000F0CE1" # arrow-up-bold-circle
+      - "\U000F005F" # arrow-up-bold-circle
       - "\U000F0F2F" # exceptional
       - "\U000F14E4" # sunny-off
 
@@ -8991,7 +8991,7 @@ lvgl:
                               id: cover1_up_icon
                               align: CENTER
                               text_font: icon_font_30
-                              text: "\U000F0CE1"
+                              text: "\U000F005F"
                         on_long_press:
                           then:
                             - homeassistant.action:
@@ -9016,7 +9016,7 @@ lvgl:
                               id: cover2_up_icon
                               align: CENTER
                               text_font: icon_font_30
-                              text: "\U000F0CE1"
+                              text: "\U000F005F"
                         on_long_press:
                           then:
                             - homeassistant.action:
@@ -9041,7 +9041,7 @@ lvgl:
                               id: cover3_up_icon
                               align: CENTER
                               text_font: icon_font_30
-                              text: "\U000F0CE1"
+                              text: "\U000F005F"
                         on_long_press:
                           then:
                             - homeassistant.action:
