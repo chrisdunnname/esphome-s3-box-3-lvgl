@@ -14,6 +14,7 @@ This guide details the available Home Assistant entities implemented with this d
 | Alarm Clock 1 Time | The set time for the Alarm Clock |
 | Alarm Clock 2 | Disable or Enable the 2nd Alarm Clock | 
 | Alarm Clock 2 Time | The set time for the 2nd Alarm Clock |
+| Display Page | Request a specific page to be displayed on the device |
 | Media Player | The device media player |
 | Volume | The device volumme |
 | Notification Text | Text entered here triggers a notification to display on the notification page for 10 seconds |
@@ -97,6 +98,12 @@ This guide details the available Home Assistant entities implemented with this d
 ## Automations
 
 The above entities unlock additional capabilities within Home Assistant. The following are example use cases:
+
+### Voice Page Navigation
+
+Use your voice assistant and appropriate context to show the relevant device pages when required. 
+Voice page navigation integrates a script and automation in Home Assistant into your voice assistant pipeline with any LLM giving you context and control.
+Find out more: [Voice Page Navigation](HA/VOICE_PAGE_NAVIGATION.md)
 
 ### Quieter and Easier Notifications
 

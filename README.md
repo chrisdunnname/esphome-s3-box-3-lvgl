@@ -6,7 +6,7 @@ This firmware provides the S3 box 3 with a voice assistant, timers, screen saver
 A weather service from Home Assistant (e.g. open weather map) can provide temperature and condition for the screen saver.
 Sendspin audio supports synchronised group media streaming from Music Assistant, album art and metadata.
 
-A large number of entities are exposed to Home Assistant including a notification text entity that provides the ability to push notifications to the device which will display on screen for 10 seconds (with an optional notification sound) and an Image URL entity that provides the ability to push the URL for a PNG image to the device which will display on screen for 30 seconds (with no notification sound). This can be used with a [JPG to PNG Converter](https://github.com/youkorr/hacs-jpg-to-png-converter) in an automation to capture a snapshot from a camera and push it to the device.
+A large number of entities are exposed to Home Assistant including a notification text entity that provides the ability to push notifications to the device which will display on screen for 10 seconds (with an optional notification sound) and an Image URL entity that provides the ability to push the URL for a PNG image to the device which will display on screen for 30 seconds (with no notification sound). A Display page feature allowing you to trigger certain pages to display on devices when required or integrate with your voice assistant for a context aware display.
 
 A UI Mode feature provides the ability to switch the UI theme with 4 modes: Default, Dark, Grey, Light.
 A VA Mode feature provides the ability to switch the voice assistant animated UI with 3 modes: Default, HAL, Home.
@@ -24,18 +24,6 @@ Additional experimental wake words for okay computer and hey home assistant and 
 
 The UI and a native duplex Voice Assistant experience is implemented out of the box.
 Only basic configuration is required to integrate the standard features with your Home Assistant.
-
-Key Components:
-- Radar: https://esphome.netlify.app/components/at581x
-- Temperature & Humidity: https://esphome.io/components/sensor/aht10.html (but using AHT20 variant)
-- Touchscreen: https://esphome.io/components/touchscreen/gt911.html
-- Audio ADC: https://esphome.io/components/audio_adc/es7210.html
-- Audio DAC: https://esphome.io/components/audio_dac/es8311.html
-- Wake Word VA: https://github.com/esphome/wake-word-voice-assistants/
-- Micro Wake Word Models: https://github.com/esphome/micro-wake-word-models/
-- LVGL: https://esphome.io/components/lvgl/
-- Sendspin: https://www.sendspin-audio.com/
-- Alarmo: https://github.com/nielsfaber/alarmo
 
 # Requirements
 Requires [S3-Box-3](https://www.espressif.com/en/dev-board/esp32-s3-box-3-en).
@@ -265,13 +253,26 @@ Then choose to allow the device to perform Home Assistant Actions.
 I recommend starting with the esp32-s3-box-3.yml file in this repository. You can keep the name from your initial installation but change the rest with the content from this file and then compile this and install the updated configuration wirelessly. See the basics below to ensure you have the three required secrets configured before you compile.
 The configuration provided will work out of the box but you won't have any buttons to control lights or switches and it won't connect to an external speaker for audit. This is where the configuration options in the config come into play. The first 200 lines are all options that can be adjusted to tailor your box for you and push out new wireless updates to test your changes. 
 
-**Configuration**
+**Device Configuration**
 
-See [CONFIGURATION.md](https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/blob/main/CONFIGURATION.md) for further details on the YAML configuration.
+See [CONFIGURATION.md](CONFIGURATION.md) for further details on the YAML configuration.
 
-**Additional Information**
+**Home Assistant Configuration**
 
-See [USAGE.md](https://github.com/chrisdunnname/esphome-s3-box-3-lvgl/blob/main/USAGE.md) for further details of the available Home Assistant entities and how they can be used.
+See [USAGE.md](USAGE.md) for further details of the available Home Assistant entities and how they can be used.
+
+**Components**
+
+- Radar: https://esphome.netlify.app/components/at581x
+- Temperature & Humidity: https://esphome.io/components/sensor/aht10.html (but using AHT20 variant)
+- Touchscreen: https://esphome.io/components/touchscreen/gt911.html
+- Audio ADC: https://esphome.io/components/audio_adc/es7210.html
+- Audio DAC: https://esphome.io/components/audio_dac/es8311.html
+- Wake Word VA: https://github.com/esphome/wake-word-voice-assistants/
+- Micro Wake Word Models: https://github.com/esphome/micro-wake-word-models/
+- LVGL: https://esphome.io/components/lvgl/
+- Sendspin: https://www.sendspin-audio.com/
+- Alarmo: https://github.com/nielsfaber/alarmo
 
 **Credits**
 

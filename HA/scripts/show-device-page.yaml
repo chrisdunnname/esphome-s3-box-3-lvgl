@@ -1,0 +1,154 @@
+# Paste this whole document into a new Home Assistant script's YAML editor.
+# Save it with entity ID script.show_device_page.
+alias: Show device page
+description: >-
+  Request a page on one ESPHome display. Use for explicit show/open commands and
+  alongside answers about weather, lights or other supported pages. Supply page
+  and area. Use the speaking satellite's area unless the user names another
+  destination. If the destination is unknown, ask which screen. A successful
+  result means requested, not necessarily displayed yet; the device waits for
+  speech and alerts to finish. This script changes the display only.
+mode: parallel
+max: 10
+fields:
+  page:
+    name: Page
+    description: >-
+      Exact friendly page name: Home, Weather, Lights, Climate, Controls, Covers,
+      Media, Scenes, Security, or Wi-Fi.
+    required: true
+    selector:
+      select:
+        options:
+          - Home
+          - Weather
+          - Lights
+          - Climate
+          - Controls
+          - Covers
+          - Media
+          - Scenes
+          - Security
+          - Wi-Fi
+  area:
+    name: Display area
+    description: >-
+      Destination screen's Home Assistant area ID or name.
+      Use the speaking satellite's area unless another screen was explicitly
+      requested. Never infer the screen from the location of lights or other
+      entities being discussed. Ask which screen if origin context is missing.
+    required: true
+    selector:
+      area:
+        entity:
+          domain: assist_satellite
+sequence:
+  - alias: Resolve the requested area and friendly page
+    variables:
+      pages: [Home, Weather, Lights, Climate, Controls, Covers, Media, Scenes, Security, Wi-Fi]
+      requested_page: "{{ page | default('', true) | trim }}"
+      requested_area: "{{ area | default('', true) | trim }}"
+      requested_area_id: >-
+        {{ requested_area if requested_area in areas()
+           else area_id(requested_area) if requested_area else none }}
+      requested_area_name: "{{ area_name(requested_area_id) if requested_area_id else requested_area }}"
+  - alias: Reject an unsupported page
+    if:
+      - "{{ requested_page not in pages }}"
+    then:
+      - variables:
+          result:
+            success: false
+            message: "Choose a supported page: {{ pages | join(', ') }}."
+      - stop: Unsupported page
+        response_variable: result
+  - alias: Require a destination area
+    if:
+      - "{{ not requested_area }}"
+    then:
+      - variables:
+          result:
+            success: false
+            message: "Which area's display should I use?"
+      - stop: Missing destination area
+        response_variable: result
+  - alias: Require a known Home Assistant area
+    if:
+      - "{{ not requested_area_id }}"
+    then:
+      - variables:
+          result:
+            success: false
+            message: "I could not find the Home Assistant area {{ requested_area }}."
+      - stop: Unknown destination area
+        response_variable: result
+  - alias: Discover compatible selectors on Assist satellite devices in the area
+    variables:
+      page_selects: >-
+        {% set found = namespace(selects=[]) %}
+        {% for satellite in area_entities(requested_area_id)
+             | select('match', '^assist_satellite\\.') %}
+          {% set satellite_device = device_id(satellite) %}
+          {% if satellite_device %}
+            {% for entity in device_entities(satellite_device)
+                 | select('match', '^select\\..*_display_page$') %}
+              {% if requested_page in (state_attr(entity, 'options') or []) %}
+                {% set found.selects = found.selects + [entity] %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+        {% endfor %}
+        {{ found.selects | unique | list }}
+      page_select: "{{ page_selects | first | default('') }}"
+  - alias: Require a compatible Assist display
+    if:
+      - "{{ page_selects | count == 0 }}"
+    then:
+      - variables:
+          result:
+            success: false
+            message: >-
+              No compatible Assist display in {{ requested_area_name }} supports
+              {{ requested_page }}. Check the display's area, firmware and
+              Display page entity ID.
+      - stop: No compatible display
+        response_variable: result
+  - alias: Require exactly one compatible display
+    if:
+      - "{{ page_selects | count > 1 }}"
+    then:
+      - variables:
+          result:
+            success: false
+            message: >-
+              More than one compatible Assist display was found in
+              {{ requested_area_name }}. This command requires an area with
+              exactly one compatible display.
+      - stop: Multiple compatible displays
+        response_variable: result
+  - alias: Check the screen is available
+    if:
+      - "{{ not has_value(page_select) }}"
+    then:
+      - variables:
+          result:
+            success: false
+            message: "The compatible Assist display in {{ requested_area_name }} is unavailable."
+      - stop: Screen unavailable
+        response_variable: result
+  - alias: Request the page even when it is already the selected option
+    action: select.select_option
+    target:
+      entity_id: "{{ page_select }}"
+    data:
+      option: "{{ requested_page }}"
+  - variables:
+      result:
+        success: true
+        status: requested
+        page: "{{ requested_page }}"
+        area: "{{ requested_area_name }}"
+        entity_id: "{{ page_select }}"
+        message: "Requested the {{ requested_page }} page in {{ requested_area_name }}."
+  - stop: Page requested; the device controls navigation timing
+    response_variable: result

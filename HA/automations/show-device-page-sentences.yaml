@@ -1,0 +1,72 @@
+# Optional. Paste into a new Home Assistant automation's YAML editor.
+# Requires script.show_device_page from ../scripts/show-device-page.yaml.
+alias: Assist - Show device page
+description: Explicit page commands routed to the speaking satellite or a named screen area.
+mode: parallel
+max: 10
+triggers:
+  - trigger: conversation
+    id: "Home"
+    command:
+      - "(show|open) [me] [the] home [page]"
+      - "(show|open) [me] [the] home [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Weather"
+    command:
+      - "(show|open) [me] [the] weather [page]"
+      - "(show|open) [me] [the] weather [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Lights"
+    command:
+      - "(show|open) [me] [the] lights [page]"
+      - "(show|open) [me] [the] lights [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Climate"
+    command:
+      - "(show|open) [me] [the] climate [page]"
+      - "(show|open) [me] [the] climate [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Controls"
+    command:
+      - "(show|open) [me] [the] controls [page]"
+      - "(show|open) [me] [the] controls [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Covers"
+    command:
+      - "(show|open) [me] [the] covers [page]"
+      - "(show|open) [me] [the] covers [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Media"
+    command:
+      - "(show|open) [me] [the] media [page]"
+      - "(show|open) [me] [the] media [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Scenes"
+    command:
+      - "(show|open) [me] [the] scenes [page]"
+      - "(show|open) [me] [the] scenes [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Security"
+    command:
+      - "(show|open) [me] [the] security [page]"
+      - "(show|open) [me] [the] security [page] (in|on) [the] {screen_area}"
+  - trigger: conversation
+    id: "Wi-Fi"
+    command:
+      - "(show|open) [me] [the] (wifi|wi fi|wi-fi) [page]"
+      - "(show|open) [me] [the] (wifi|wi fi|wi-fi) [page] (in|on) [the] {screen_area}"
+conditions: []
+actions:
+  - alias: Use the named destination or the originating satellite's area
+    variables:
+      screen_area: >-
+        {{ trigger.slots.screen_area | default('', true)
+           or area_name(trigger.satellite_id | default('', true))
+           or area_name(trigger.device_id | default('', true))
+           or '' }}
+  - action: script.show_device_page
+    data:
+      page: "{{ trigger.id }}"
+      area: "{{ screen_area }}"
+    response_variable: navigation_result
+  - set_conversation_response: "{{ navigation_result.message }}"

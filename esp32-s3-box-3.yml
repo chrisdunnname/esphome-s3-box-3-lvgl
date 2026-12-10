@@ -334,7 +334,7 @@ substitutions:
 
 ################################### DO NOT CHANGE BELOW HERE UNLESS YOU ARE FAMILIAR WITH ESPHOME ###################################
 
-  project_version: "2026.12.07"
+  project_version: "2026.12.10"
 
   media_http_buffer_size: "250000"
   speaker_buffer_duration: 500ms
@@ -854,6 +854,9 @@ ota:
     id: ota_esphome
     encryption:
     on_begin:
+      - globals.set:
+          id: display_ota_active
+          value: 'true'
       - script.execute: turn_on_led
       - lvgl.page.show: ota_page
       - script.stop: saver_enabled
@@ -862,6 +865,13 @@ ota:
     on_progress:
       then:
         - lambda: "id(lvgl_display).loop();"
+    on_error:
+      # A failed OTA releases its screen; successful OTA reboots and drops requests.
+      - globals.set:
+          id: display_ota_active
+          value: 'false'
+      - lvgl.page.show: ${default_page}
+      - script.execute: draw_display
 
 time:
   - platform: homeassistant
@@ -1558,6 +1568,15 @@ media_player:
                 return entered_idle;
             then:
               - script.execute: start_wake_word
+        # An announcement can finish after an idle redraw; retry the shared destination.
+        - if:
+            condition:
+              and:
+                - lambda: return id(voice_assistant_return_page) != -2 && !id(global_is_assisting);
+                - not:
+                    media_player.is_announcing: speaker_media_player
+            then:
+              - script.execute: draw_display
     on_play:
       - lambda: ESP_LOGD("media_player", "on_play");
       - if:
@@ -2807,6 +2826,14 @@ script:
 
   - id: draw_display
     then:
+      # Remote requests and other redraws must leave OTA in control until it ends.
+      - if:
+          condition:
+            or:
+              - lambda: return id(display_ota_active);
+              - lvgl.page.is_showing: ota_page
+          then:
+            - script.stop: draw_display
       - if:
           condition:
             lambda: return !id(init_in_progress);
@@ -2839,10 +2866,16 @@ script:
                         - script.execute: set_vamode
                         - if:
                             condition:
-                              lambda: |-
-                                return !id(global_is_assisting) &&
-                                    (id(voice_assistant_phase) == ${voice_assist_idle_phase_id} ||
-                                     id(voice_assistant_phase) == ${voice_assist_muted_phase_id});
+                              and:
+                                - lambda: |-
+                                    return !id(global_is_assisting) && !id(alarmclock_ringing) &&
+                                        !id(alarm_trigger_alert_pending) && !id(alarm_sensors_alert_pending) &&
+                                        id(alarm_status).state != "triggered" &&
+                                        (id(voice_assistant_phase) == ${voice_assist_idle_phase_id} ||
+                                         id(voice_assistant_phase) == ${voice_assist_muted_phase_id});
+                                - switch.is_off: timer_ringing
+                                - not:
+                                    media_player.is_announcing: speaker_media_player
                             then:
                               - lvgl.widget.hide: but_snooze
                               - if:
@@ -3548,6 +3581,11 @@ script:
       - lambda: |-
           id(alarm_trigger_alert_pending) = false;
           id(alarm_sensors_alert_pending) = false;
+      - if:
+          condition:
+            lambda: return id(voice_assistant_return_page) != -2 && !id(global_is_assisting);
+          then:
+            - script.execute: draw_display
 
   - id: parse_alarm_open_sensors
     mode: restart
@@ -5110,6 +5148,45 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
 
 select:
+  # Command entity: reports the last request, not the current LVGL/system page.
+  # set_action intentionally handles repeated requests for the same option.
+  - platform: template
+    name: "Display page"
+    id: display_page
+    icon: "mdi:page-layout-body"
+    optimistic: true
+    restore_value: false
+    initial_option: Home
+    options:
+      - Home
+      - Weather
+      - Lights
+      - Climate
+      - Controls
+      - Covers
+      - Media
+      - Scenes
+      - Security
+      - Wi-Fi
+    set_action:
+      # Replace the existing Assist return destination; a new request simply wins.
+      - globals.set:
+          id: voice_assistant_return_page
+          value: !lambda |-
+            if (x == "Home") return static_cast<int>(id(home_page).index);
+            if (x == "Weather") return static_cast<int>(id(weather_page).index);
+            if (x == "Lights") return static_cast<int>(id(lights_page).index);
+            if (x == "Climate") return static_cast<int>(id(climate_page).index);
+            if (x == "Controls") return static_cast<int>(id(controls_page).index);
+            if (x == "Covers") return static_cast<int>(id(cover_page).index);
+            if (x == "Media") return static_cast<int>(id(media_page).index);
+            if (x == "Scenes") return static_cast<int>(id(scenes_page).index);
+            if (x == "Security") return static_cast<int>(id(security_page).index);
+            if (x == "Wi-Fi") return static_cast<int>(id(wifi_page).index);
+            return id(voice_assistant_return_page);
+      # Idle requests display now; active Assist/alerts retain the destination.
+      - script.execute: draw_display
+
   - platform: template
     entity_category: config
     name: Wake word engine location
@@ -5669,11 +5746,16 @@ globals:
     type: bool
     restore_value: false
     initial_value: "false"
-  # -2: no saved interaction; -1: use default_page; otherwise an LVGL page index.
+  # Shared saved/requested destination: -2 none, -1 default_page, otherwise page index.
   - id: voice_assistant_return_page
     type: int
     restore_value: false
     initial_value: '-2'
+  # Keep remote navigation deferred for the whole OTA, even if another event redraws.
+  - id: display_ota_active
+    type: bool
+    restore_value: false
+    initial_value: 'false'
   - id: voice_request_cancelled
     type: bool
     restore_value: false
@@ -6760,6 +6842,11 @@ text_sensor:
         - lambda: |-
             id(alarm_was_triggered) = (x == "triggered");
             if (x != "triggered") id(alarm_trigger_alert_pending) = false;
+        - if:
+            condition:
+              lambda: return x != "triggered" && id(voice_assistant_return_page) != -2 && !id(global_is_assisting);
+            then:
+              - script.execute: draw_display
 
 ### CLIMATE PAGE TEXT SENSORS ###
   - platform: homeassistant
