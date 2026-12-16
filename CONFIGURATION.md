@@ -383,7 +383,7 @@ This substitution allows you to override the QR codes on the wifi page to use a 
 This controls the default page shown when the device starts or wakes from screensaver or when the user presses the home button. This can be changed to default to a different page.
 
 ```
-  default_page: idle_page #set default idle page e.g. idle_page, lights_page, scenes_page, controls_page
+  default_page: home_page #set default idle page e.g. home_page, weather_page, lights_page, scenes_page, controls_page
 ```
 
 ### Days and Months

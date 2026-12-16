@@ -207,7 +207,7 @@ substitutions:
   notification_page_title: "Notification"
   
   wifi_qr_code: !secret wifi_qr #QR code for wifi
-  default_page: home_page #set default idle page e.g. home_page, lights_page, scenes_page, controls_page
+  default_page: home_page #set default idle page e.g. home_page, weather_page, lights_page, scenes_page, controls_page
 
 ###### Days and Months ######
 ## Change the values on the right to match your locale ##
@@ -839,6 +839,7 @@ api:
               id(ha_external_media_picture).publish_state("");
           - script.stop: update_external_now_playing
           - script.stop: weather_connected
+          - script.stop: weather_forecast_retry
           - lambda: |-
               id(weather_ha_connected) = false;
               id(weather_forecast_due) = true;
@@ -2154,14 +2155,36 @@ script:
             id(weather_forecast_lows)[i] = NAN;
           }
       - script.execute: weather_render
+      - script.stop: weather_forecast_expire
+      - if:
+          condition:
+            lambda: return id(weather_ha_connected);
+          then:
+            - script.execute: weather_forecast_retry
 
-  # Expiry only marks the cache stale; it never fetches in the background.
-  # The next page entry requests a fresh forecast after the fixed 30-minute lifetime.
+  - id: weather_forecast_retry
+    mode: restart
+    then:
+      - delay: 60s
+      - script.execute: weather_refresh_visible
+
   - id: weather_forecast_expire
     mode: restart
     then:
       - delay: 30min
       - lambda: id(weather_forecast_due) = true;
+      - script.execute: weather_refresh_visible
+
+  # Hidden pages refresh on their next load instead.
+  - id: weather_refresh_visible
+    then:
+      - if:
+          condition:
+            and:
+              - lvgl.page.is_showing: weather_page
+              - lambda: return id(weather_forecast_due) && id(weather_ha_connected) && !id(weather_forecast_pending);
+          then:
+            - script.execute: weather_fetch_forecast
 
   - id: weather_fetch_forecast
     mode: single
@@ -2175,7 +2198,6 @@ script:
             - lambda: |-
                 id(weather_forecast_pending) = true;
                 id(weather_forecast_due) = false;
-            - script.execute: weather_forecast_expire
             - homeassistant.action:
                 action: weather.get_forecasts
                 data:
@@ -2204,7 +2226,8 @@ script:
                             auto forecast = data["forecast"].as<JsonArrayConst>();
                             id(weather_forecast_pending) = false;
                             id(weather_forecast_unit) = data["unit"].as<std::string>();
-                            id(weather_forecast_status) = forecast.size() == 0 ? "Forecast unavailable" : "";
+                            id(weather_forecast_due) = forecast.size() == 0;
+                            id(weather_forecast_status).clear();
                             for (size_t i = 0; i < 6; i++) {
                               auto day = forecast[i].as<JsonObjectConst>();
                               id(weather_forecast_days)[i] = day["day"] | "--";
@@ -2212,9 +2235,20 @@ script:
                               id(weather_forecast_highs)[i] = day["high"].is<float>() ? day["high"].as<float>() : NAN;
                               id(weather_forecast_lows)[i] = day["low"].is<float>() ? day["low"].as<float>() : NAN;
                             }
-                        - script.execute: weather_render
+                        - if:
+                            condition:
+                              lambda: return id(weather_forecast_due);
+                            then:
+                              - script.execute: weather_forecast_failed
+                            else:
+                              - script.execute: weather_render
+                              - script.execute: weather_forecast_expire
                 on_error:
-                  - script.execute: weather_forecast_failed
+                  - if:
+                      condition:
+                        lambda: return id(weather_forecast_pending);
+                      then:
+                        - script.execute: weather_forecast_failed
             # Keep mode: single active until the asynchronous response completes.
             # Also recover when actions are not permitted or HA never responds.
             - wait_until:
@@ -2236,7 +2270,7 @@ script:
       - delay: 3s
       - lambda: id(weather_ha_connected) = true;
       - script.execute: weather_render
-      # Forecast retrieval is deferred until Weather is opened.
+      - script.execute: weather_refresh_visible
 
 
   # UI-only hooks: safe when the Sendspin package is omitted.
@@ -2969,6 +3003,12 @@ script:
                   - lvgl.widget.hide: lbl_wifi
                   - lvgl.widget.hide: boot_screen
                   - lvgl.page.show: ${default_page}
+            # Offline startup already displayed the default. Keep explicit requests queued.
+            - lambda: |-
+                if ((!id(api_connection) || !(id(wifi_connection) || id(ethernet_connection))) &&
+                    id(voice_assistant_return_page) == -1 && id(${default_page}).is_showing()) {
+                  id(voice_assistant_return_page) = -2;
+                }
             - if:
                 condition:
                   not:
@@ -5752,7 +5792,8 @@ globals:
   - id: voice_assistant_return_page
     type: int
     restore_value: false
-    initial_value: '-2'
+    # Queue the configured page for the first idle redraw. Explicit requests override it.
+    initial_value: '-1'
   # Keep remote navigation deferred for the whole OTA, even if another event redraws.
   - id: display_ota_active
     type: bool
@@ -10891,6 +10932,7 @@ lvgl:
             condition:
               lambda: return id(weather_forecast_due);
             then:
+              - script.stop: weather_forecast_retry
               - script.execute: weather_fetch_forecast
       on_swipe_left:
         - lambda: 'lv_indev_wait_release(lv_indev_get_act());'
