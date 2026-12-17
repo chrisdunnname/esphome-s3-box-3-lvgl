@@ -137,3 +137,7 @@ An automation can change the UI mode to provide Light and Dark Modes to align wi
 ## Automated Recovery
 
 The device will automatically reboot if the voice assistant does not successfully complete a response in the expected time or if the touchscreen fails to initialize. These are expected behaviours to mitigate issues that can cause the device to become unresponsive. 
+
+## Next-Generation Voice
+
+This device supports Next-Generation voice. Using a supported wakeword and with the capability enabled in Home Assistant wake word verification happens automatically. Rejected wakewords are handled silently and any timeout or unsupported wakeword works just as it does today. [Next-Generation Voice](https://www.home-assistant.io/integrations/voice_support)

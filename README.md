@@ -20,7 +20,8 @@ A no animation YAML configuration is provided that provides the UI Mode but the 
 The wakeword is not tied to the VA Mode providing flexibility for your preferred experience.
 
 The On Device Wake Word includes the standard ESPHome wakeword models (4) but also some experimental models including okay hal and hey luna.
-Additional experimental wake words for okay computer and hey home assistant and included in the config but disabled by default. 
+Additional experimental wake words for okay computer and hey home assistant and included in the config but disabled by default.
+Next-Generation voice is supported for wake word models enabled by Home Assistant Link - See the Usage guide.
 
 The UI and a native duplex Voice Assistant experience is implemented out of the box.
 Only basic configuration is required to integrate the standard features with your Home Assistant.

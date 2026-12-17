@@ -1683,14 +1683,6 @@ micro_wake_word:
                               - not:
                                   voice_assistant.is_running:
                           then:
-                            - if:
-                                condition:
-                                  switch.is_on: output_audio
-                                then:
-                                  - homeassistant.action:
-                                      action: media_player.media_stop
-                                      data:
-                                        entity_id: media_player.${external_media_player}
                             - script.execute:
                                 id: start_voice_request
                                 detected_wake_word: !lambda return wake_word;
@@ -1704,10 +1696,13 @@ voice_assistant:
       channels: 1
   media_player: speaker_media_player
   micro_wake_word: mww
+  wake_word_audio: {}
   use_wake_word: false
   noise_suppression_level: 2
   auto_gain: 31dBFS
   volume_multiplier: 4.0
+  on_wake_word_rejected:
+    - script.execute: start_wake_word
   on_wake_word_detected:
     - if:
         condition:
@@ -1835,7 +1830,7 @@ voice_assistant:
     - script.execute: start_wake_word
     - if:
         condition:
-          lambda: return !id(init_in_progress);
+          lambda: return !id(init_in_progress) && code != "wake-word-verification-timeout";
         then:
           - lambda: id(voice_assistant_phase) = ${voice_assist_error_phase_id};
           - script.execute: draw_display
@@ -3479,10 +3474,23 @@ script:
                   voice_assistant.is_running:
           then:
             - lambda: id(voice_request_cancelled) = false;
-            - lambda: id(global_is_assisting) = true;
-            - script.execute: duck_media
-            - script.execute: play_wake_sound
-            - script.execute: update_stop_word
+            # With verification, on_wake_word_detected handles these actions after acceptance.
+            - if:
+                condition:
+                  lambda: return !id(va).is_wake_word_audio_active();
+                then:
+                  - if:
+                      condition:
+                        switch.is_on: output_audio
+                      then:
+                        - homeassistant.action:
+                            action: media_player.media_stop
+                            data:
+                              entity_id: media_player.${external_media_player}
+                  - lambda: id(global_is_assisting) = true;
+                  - script.execute: duck_media
+                  - script.execute: play_wake_sound
+                  - script.execute: update_stop_word
             # Full duplex allows the microphone and chime to run together.
             - voice_assistant.start:
                 wake_word: !lambda return detected_wake_word;
