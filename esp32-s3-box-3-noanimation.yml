@@ -336,7 +336,7 @@ substitutions:
 
 ################################### DO NOT CHANGE BELOW HERE UNLESS YOU ARE FAMILIAR WITH ESPHOME ###################################
 
-  project_version: "2026.12.10"
+  project_version: "2026.12.17"
 
   media_http_buffer_size: "250000"
   speaker_buffer_duration: 500ms
@@ -681,7 +681,7 @@ captive_portal:
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
-  min_version: 2026.11.0
+  min_version: 2026.12.0
   name_add_mac_suffix: false
   on_boot:
     # The existing Sendspin source enables the native controller role. Keep
@@ -692,7 +692,7 @@ esphome:
             #ifdef USE_SENDSPIN_CONTROLLER
             auto *hub = sendspin_::global_sendspin_hub;
             if (hub == nullptr) return;
-            hub->add_group_update_callback([](const sendspin::GroupUpdateObject &group) {
+            hub->add_group_state_callback([](const sendspin::GroupState &group) {
               if (group.playback_state.has_value()) {
                 id(sendspin_group_playing) = group.playback_state.value() == sendspin::SendspinPlaybackState::PLAYING;
                 id(refresh_sendspin_track_controls).execute();
@@ -724,7 +724,7 @@ esphome:
               id(refresh_sendspin_track_controls).execute();
             });
             #ifdef USE_SENDSPIN_METADATA
-            hub->add_metadata_update_callback([](const sendspin::ServerMetadataStateObject &metadata) {
+            hub->add_metadata_update_callback([](const sendspin::TrackMetadata &metadata) {
               const bool paused = metadata.progress.has_value() && metadata.progress.value().playback_speed == 0;
               if (id(sendspin_paused) != paused) {
                 id(sendspin_paused) = paused;
@@ -3746,7 +3746,7 @@ script:
                   request.attribute = esphome::StringRef("friendly_name");
                   request.once = false;
                   for (auto &client : esphome::api::global_api_server->active_clients()) {
-                    if (client->is_connection_setup() && std::string(client->get_name()).find("Home Assistant") != std::string::npos) {
+                    if (client->is_authenticated() && std::string(client->get_name()).find("Home Assistant") != std::string::npos) {
                       if (client->send_message(request)) id(alarm_sensor_name_subscribed)[index] = true;
                       break;
                     }

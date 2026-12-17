@@ -30,8 +30,8 @@ Requires [S3-Box-3](https://www.espressif.com/en/dev-board/esp32-s3-box-3-en).
 
 Sensor dock & battery are optional to use radar, battery level and temperature/humidity functionality.
 
-The minimum supported ESPHome version is 2026.11.0.
-Last tested on Home Assistant 2026.12 and ESPHome Version 2026.11.
+The minimum supported ESPHome version is 2026.12.0.
+Last tested on Home Assistant 2026.12 and ESPHome Version 2026.12.
 
 # Loading
 ![boot_screen-dark](screenshots/boot_screen-dark.png)
