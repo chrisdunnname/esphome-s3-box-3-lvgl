@@ -45,7 +45,7 @@ This guide details the available Home Assistant entities implemented with this d
 | Display Conversation | Whether conversation text should be displayed on screen when using the voice assistant | 
 | Finished Speaking Detection | Controls how the voice assistant decides when you have finished speaking | 
 | Firmware | Indicates the ESPHome firmware status | 
-| Image URL | This entity allows you to push a fully qualified URL for a PNG image to the device which will display on screen for 30 seconds (with no notification sound). This can be used with a [JPG to PNG Converter](https://github.com/youkorr/hacs-jpg-to-png-converter) in an automation to capture a snapshot from a camera and push it to the device.|
+| Image URL | This entity allows you to push a fully qualified URL for a PNG or JPG image to the device which will display on screen for 30 seconds (with no notification sound) |
 | LCD Backlight | Allows controlling the backlight for the device | 
 | Mute | Mutes the microphone on the device |
 | Mute Reponses | Stops the voice assistant from playing TTS responses | 

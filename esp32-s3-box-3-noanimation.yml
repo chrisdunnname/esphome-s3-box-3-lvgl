@@ -1442,21 +1442,10 @@ text:
               not:
                 - lambda: return (x.empty() || x == "invalid" || x == "unknown");
             then:
-              - if:
-                  condition:
-                    lambda: |-
-                      std::string ftype = x.substr(x.length() - 4, 4);
-                      std::transform(ftype.begin(), ftype.end(), ftype.begin(),::tolower);
-                      return ftype == ".png";
-                  then:
-                    - online_image.set_url:
-                        id: online_png_image
-                        url: !lambda return x;
-                    - component.update: online_png_image
-                  else:
-                    - text.set:
-                        id: onlineimagefile
-                        value: ""                    
+              - online_image.set_url:
+                  id: online_png_image
+                  url: !lambda return x;
+              - component.update: online_png_image
 
 speaker:
   - id: i2s_audio_speaker
@@ -5994,7 +5983,7 @@ image:
       - script.execute: refresh_external_now_playing
   - platform: online_image
     url: ${loading_illustration_file}
-    format: png
+    format: AUTO
     resize: ${image_resize}
     type: RGB565
     transparency: alpha_channel

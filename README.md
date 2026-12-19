@@ -6,7 +6,7 @@ This firmware provides the S3 box 3 with a voice assistant, timers, screen saver
 A weather service from Home Assistant (e.g. open weather map) can provide temperature and condition for the screen saver.
 Sendspin audio supports synchronised group media streaming from Music Assistant, album art and metadata.
 
-A large number of entities are exposed to Home Assistant including a notification text entity that provides the ability to push notifications to the device which will display on screen for 10 seconds (with an optional notification sound) and an Image URL entity that provides the ability to push the URL for a PNG image to the device which will display on screen for 30 seconds (with no notification sound). A Display page feature allowing you to trigger certain pages to display on devices when required or integrate with your voice assistant for a context aware display.
+A large number of entities are exposed to Home Assistant including a notification text entity that provides the ability to push notifications to the device which will display on screen for 10 seconds (with an optional notification sound) and an Image URL entity that provides the ability to push the URL for a PNG or JPG image to the device which will display on screen for 30 seconds (with no notification sound). A Display page feature allowing you to trigger certain pages to display on devices when required or integrate with your voice assistant for a context aware display.
 
 A UI Mode feature provides the ability to switch the UI theme with 4 modes: Default, Dark, Grey, Light.
 A VA Mode feature provides the ability to switch the voice assistant animated UI with 3 modes: Default, HAL, Home.
